@@ -272,7 +272,7 @@ with prediction_col, st.container(border=True, key="prediction-card"):
 
 with donut_col, st.container(border=True, key="donut-card"):
     st.markdown('<div class="sky-section-title">Orbital regime breakdown</div>', unsafe_allow_html=True)
-    plot(make_regime_donut(satellites), "regime-donut", 554)
+    plot(make_regime_donut(satellites), "regime-donut", 592)
 
 with st.container(border=True, key="visible-table-card"):
     st.markdown('<div class="sky-section-title">Visible satellite details</div>', unsafe_allow_html=True)
