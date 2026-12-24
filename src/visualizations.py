@@ -29,7 +29,7 @@ def make_skyplot(df, min_elev=0):
     df = _display_groups(df)
     fig = px.scatter_polar(df, r="Elevation (°)", theta="Azimuth (°)", color="Group", hover_name="Name", hover_data={"Altitude (km)": True, "Speed (km/s)": True, "Distance (km)": True}, color_discrete_map=PALETTE)
     fig.update_traces(marker={"size": 10, "line": {"width": .6, "color": "white"}})
-    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 190, "t": 18, "b": 30}, legend={"orientation": "v", "x": 1.02, "y": .5, "xanchor": "left", "yanchor": "middle", "font": {"size": 11}}, annotations=[{"text": f"{len(df)} visible satellites", "xref": "paper", "yref": "paper", "x": .015, "y": .98, "xanchor": "left", "yanchor": "top", "showarrow": False, "font": {"color": "#67e8f9", "size": 13}}])
+    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 190, "t": 18, "b": 30}, legend={"orientation": "v", "x": 1.02, "y": .5, "xanchor": "left", "yanchor": "middle", "font": {"size": 13}}, annotations=[{"text": f"{len(df)} visible satellites", "xref": "paper", "yref": "paper", "x": .015, "y": .98, "xanchor": "left", "yanchor": "top", "showarrow": False, "font": {"color": "#67e8f9", "size": 13}}])
     return fig
 
 def make_visible_bars(df):
@@ -154,11 +154,11 @@ def make_altitude_speed_panel(hist_df, scatter_df):
         fig.add_vline(x=boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=2)
     fig.update_layout(
         template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, barmode="stack",
-        height=500, margin={"l": 48, "r": 20, "t": 150, "b": 52},
-        legend={"orientation": "h", "x": 0, "y": 1.26, "xanchor": "left", "yanchor": "top",
-                "font": {"size": 10}, "groupclick": "togglegroup", "traceorder": "grouped"},
+        height=500, margin={"l": 48, "r": 20, "t": 70, "b": 100},
+        legend={"orientation": "h", "x": 0, "y": -0.15, "xanchor": "left", "yanchor": "top",
+                "font": {"size": 13}, "groupclick": "togglegroup", "traceorder": "grouped"},
     )
-    fig.update_annotations(font={"color": "#94a3b8", "size": 11})
+    fig.update_annotations(font={"color": "#cbd5e1", "size": 14})
     fig.update_xaxes(range=[0, max_altitude], title_text="Altitude (km)", gridcolor="#263244")
     fig.update_yaxes(title_text="Count", gridcolor="#263244", row=1, col=1)
     fig.update_yaxes(title_text="Speed (km/s)", gridcolor="#263244", row=1, col=2)

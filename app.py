@@ -165,13 +165,8 @@ def add_status(message, color):
 if load_error:
     add_status(f"Orbital data error: {load_error}", "error")
 missing = [group for group in groups if group not in tle_texts]
-if missing:
-    detail = " | ".join(f"{group_label(group)}: {TLE_WARNINGS.get(group, 'no response available')}" for group in missing)
-    add_status("CelesTrak could not load some groups. " + detail, "warning")
 other_warnings = {group: message for group, message in TLE_WARNINGS.items() if group not in missing}
-if other_warnings:
-    detail = " | ".join(f"{group_label(group)}: {message}" for group, message in other_warnings.items())
-    add_status("Using available orbital data. " + detail, "warning")
+orbital_data_notice = bool(missing or other_warnings)
 if weather["cloud_cover"] is None:
     add_status("Weather conditions are temporarily unavailable.", "warning")
 elif weather["is_day"]:
@@ -301,6 +296,8 @@ with st.container(border=True, key="export-card"):
         download_visible.button("Download visible", disabled=True, use_container_width=True)
 
 footer = 'Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required.<br>Not real-time data: satellite positions are calculated from the latest available orbital elements, and source data may be cached.'
+if orbital_data_notice:
+    footer += '<br>Some satellite groups may use cached data or may be temporarily unavailable from CelesTrak.'
 if apod:
     footer += f'<br>Background: NASA Astronomy Picture of the Day — <a href="{escape(apod["permalink"], quote=True)}" target="_blank" rel="noopener noreferrer">{escape(apod["title"])}</a> · Image credit: {escape(apod["credit"])}'
 st.markdown(f'<div class="sky-footer">{footer}</div>', unsafe_allow_html=True)
