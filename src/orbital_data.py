@@ -21,7 +21,7 @@ CELESTRAK_URLS = {
     "Galileo (EU)": "https://celestrak.org/NORAD/elements/gp.php?GROUP=GALILEO&FORMAT=CSV",
     "GPS (US)": "https://celestrak.org/NORAD/elements/gp.php?GROUP=GPS-OPS&FORMAT=CSV",
     "Starlink (sample)": "https://celestrak.org/NORAD/elements/gp.php?GROUP=STARLINK&FORMAT=CSV",
-    "Earth Resources": "https://celestrak.org/NORAD/elements/gp.php?GROUP=EARTH-RESOURCES&FORMAT=CSV",
+    "Earth Resources": "https://celestrak.org/NORAD/elements/gp.php?GROUP=RESOURCE&FORMAT=CSV",
     "Weather": "https://celestrak.org/NORAD/elements/gp.php?GROUP=WEATHER&FORMAT=CSV",
     "Space & Earth Science": "https://celestrak.org/NORAD/elements/gp.php?GROUP=SCIENCE&FORMAT=CSV",
     "Synthetic Aperture Radar": "https://celestrak.org/NORAD/elements/gp.php?GROUP=SAR&FORMAT=CSV",
@@ -93,6 +93,8 @@ _CACHE_FILES = {
     "Planet": "planet.csv", "Spire": "spire.csv", "OneWeb": "oneweb.csv",
     "Kuiper": "kuiper.csv", "Eutelsat": "eutelsat.csv", "SES": "ses.csv",
 }
+_BUNDLED_CACHE_DIR = Path(__file__).resolve().parents[1] / "data" / "orbital_snapshots"
+_BUNDLED_GROUPS: set[str] = set()
 _WEATHER_CACHE: dict[tuple[float, float], tuple[dict, datetime]] = {}
 TLE_WARNINGS: dict[str, str] = {}
 _TLE_FAILURES: dict[str, tuple[str, datetime]] = {}
@@ -131,10 +133,26 @@ def load_tle_texts(selected_groups: tuple[str, ...], refresh: bool = False) -> d
         if cached is None and cache_path.is_file():
             try:
                 cached_time = datetime.fromtimestamp(cache_path.stat().st_mtime, timezone.utc)
-                cached = (cache_path.read_text(encoding="utf-8"), cached_time)
-                _TLE_CACHE[group] = cached
+                cached_text = cache_path.read_text(encoding="utf-8")
+                if cached_text.lstrip().startswith("OBJECT_NAME,"):
+                    cached = (cached_text, cached_time)
+                    _TLE_CACHE[group] = cached
+                else:
+                    logger.warning("Ignoring invalid orbital cache for %s", group)
             except OSError:
                 cached = None
+        if cached is None:
+            bundled_path = _BUNDLED_CACHE_DIR / _CACHE_FILES[group]
+            if bundled_path.is_file():
+                try:
+                    # Treat the bundled snapshot as available for this process lifetime
+                    # so a cold deployment can render immediately without 14 timeouts.
+                    cached = (bundled_path.read_text(encoding="utf-8"), now)
+                    _TLE_CACHE[group] = cached
+                    _BUNDLED_GROUPS.add(group)
+                    TLE_WARNINGS[group] = "Using the bundled CelesTrak snapshot; live data may be newer."
+                except OSError:
+                    cached = None
         failure = _TLE_FAILURES.get(group)
         if failure is None and failure_path.is_file():
             try:
@@ -145,6 +163,8 @@ def load_tle_texts(selected_groups: tuple[str, ...], refresh: bool = False) -> d
                 failure = None
         if cached and (now - cached[1]).total_seconds() < TLE_TTL_SECONDS:
             result[group] = cached[0]
+            if group in _BUNDLED_GROUPS:
+                TLE_WARNINGS[group] = "Using the bundled CelesTrak snapshot; live data may be newer."
             continue
         primary_blocked = bool(failure and now < failure[1])
         urls = [STARLINK_SUPGP_URL] if group == "Starlink (sample)" and primary_blocked else ([] if primary_blocked else [CELESTRAK_URLS[group]])
@@ -173,8 +193,13 @@ def load_tle_texts(selected_groups: tuple[str, ...], refresh: bool = False) -> d
                     primary_blocked = True
                 if group == "Starlink (sample)" and url == CELESTRAK_URLS[group]:
                     urls.append(STARLINK_SUPGP_URL)
+        if downloaded is None and errors and not failure:
+            message = " | ".join(str(exc) for _, exc in errors)
+            failure = (message, now + timedelta(minutes=15))
+            _TLE_FAILURES[group] = failure
         if downloaded is not None:
             _TLE_CACHE[group] = (downloaded, now)
+            _BUNDLED_GROUPS.discard(group)
             result[group] = downloaded
             if downloaded_from_supgp:
                 TLE_WARNINGS[group] = "Starlink loaded from CelesTrak's supplemental SupGP dataset."
