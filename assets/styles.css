@@ -1,5 +1,46 @@
 :root { color-scheme: dark; }
-body { background:#0b0f17; color:#e2e8f0; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+body {
+  background:
+    radial-gradient(ellipse at 50% -18%, rgba(12, 74, 110, .28), transparent 58%),
+    #070b12;
+  color:#e2e8f0;
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+body::before {
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  background-image:
+    radial-gradient(1px 1px at 12px 19px, rgba(226,232,240,.78) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 39px 72px, rgba(186,230,253,.72) 98%, transparent),
+    radial-gradient(2px 2px at 68px 28px, rgba(226,232,240,.88) 98%, transparent),
+    radial-gradient(1px 1px at 96px 113px, rgba(148,163,184,.72) 98%, transparent),
+    radial-gradient(2.5px 2.5px at 127px 58px, rgba(103,232,249,.76) 98%, transparent),
+    radial-gradient(1px 1px at 151px 142px, rgba(226,232,240,.68) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 181px 21px, rgba(203,213,225,.82) 98%, transparent),
+    radial-gradient(2px 2px at 207px 91px, rgba(226,232,240,.8) 98%, transparent),
+    radial-gradient(1px 1px at 232px 151px, rgba(148,163,184,.76) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 251px 43px, rgba(186,230,253,.78) 98%, transparent),
+    radial-gradient(1px 1px at 23px 184px, rgba(226,232,240,.66) 98%, transparent),
+    radial-gradient(2px 2px at 82px 177px, rgba(103,232,249,.64) 98%, transparent),
+    radial-gradient(1.5px 1.5px at 168px 193px, rgba(226,232,240,.72) 98%, transparent),
+    radial-gradient(1px 1px at 221px 204px, rgba(203,213,225,.7) 98%, transparent);
+  background-size:263px 219px;
+  opacity:.78;
+}
+.apod-background {
+  position:fixed;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  background-color:transparent;
+  background-position:center;
+  background-size:cover;
+  background-repeat:no-repeat;
+}
+.app-content { position:relative; z-index:1; }
 .sky-header { border-bottom:1px solid #263244; }
 .sky-brand { color:#06b6d4; font-weight:850; letter-spacing:.13em; font-size:2rem; }
 .sky-subtitle,.sky-updated,.sky-footer { color:#94a3b8; font-size:.8rem; letter-spacing:.05em; }
@@ -8,6 +49,8 @@ body { background:#0b0f17; color:#e2e8f0; font-family:Inter,-apple-system,BlinkM
 .sky-card-title,.sky-label,.sky-kpi-label { color:#94a3b8; font-size:.77rem; text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
 .sky-kpi-value { color:#06b6d4; font-size:1.55rem; font-weight:750; }
 .sky-chart-help { color:#aab8ca; font-size:.84rem; line-height:1.55; padding:0 4px 4px; }
+.sky-footer a { color:#67e8f9; }
+.apod-credit { margin-top:.3rem; max-width:100%; overflow-wrap:anywhere; color:#cbd5e1; font-size:.75rem; line-height:1.45; }
 .Select-control,.Select-menu-outer,.Select__menu,.Select__control { background:#1e293b!important; color:#f8fafc!important; border-color:#334155!important; }
 details summary { cursor:pointer; color:#cbd5e1; }
 @media(max-width:767px) { .sky-updated { text-align:left; margin-top:10px; } }
