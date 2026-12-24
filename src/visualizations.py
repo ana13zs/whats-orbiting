@@ -3,6 +3,7 @@
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 from src.orbital_data import DISPLAY_GROUP_NAMES
 
 PALETTE = {
@@ -28,7 +29,7 @@ def make_skyplot(df, min_elev=0):
     df = _display_groups(df)
     fig = px.scatter_polar(df, r="Elevation (°)", theta="Azimuth (°)", color="Group", hover_name="Name", hover_data={"Altitude (km)": True, "Speed (km/s)": True, "Distance (km)": True}, color_discrete_map=PALETTE)
     fig.update_traces(marker={"size": 10, "line": {"width": .6, "color": "white"}})
-    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 190, "t": 18, "b": 30}, legend={"orientation": "v", "x": 1.02, "y": .5, "xanchor": "left", "yanchor": "middle", "font": {"size": 11}})
+    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 190, "t": 18, "b": 30}, legend={"orientation": "v", "x": 1.02, "y": .5, "xanchor": "left", "yanchor": "middle", "font": {"size": 11}}, annotations=[{"text": f"{len(df)} visible satellites", "xref": "paper", "yref": "paper", "x": .015, "y": .98, "xanchor": "left", "yanchor": "top", "showarrow": False, "font": {"color": "#67e8f9", "size": 13}}])
     return fig
 
 def make_visible_bars(df):
@@ -93,6 +94,76 @@ def make_alt_vel_scatter(df):
         fig.add_vline(x=boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65)
     return fig
 
+def make_altitude_speed_panel(hist_df, scatter_df):
+    """Stacked altitude counts and orbital scatter with one linked group legend."""
+    hist_df = _display_groups(hist_df) if not hist_df.empty else hist_df.copy()
+    scatter_df = _display_groups(scatter_df) if not scatter_df.empty else scatter_df.copy()
+    groups = sorted(set(hist_df["Group"].dropna()) | set(scatter_df["Group"].dropna()))
+    if not groups:
+        return empty_fig()
+
+    fig = make_subplots(rows=1, cols=2, horizontal_spacing=.13,
+                        subplot_titles=("Orbital altitude distribution", "Orbital altitude and speed"))
+    max_altitude = 1.0
+    if not hist_df.empty:
+        max_altitude = max(max_altitude, float(pd.to_numeric(hist_df["Altitude (km)"], errors="coerce").max()))
+    if not scatter_df.empty:
+        max_altitude = max(max_altitude, float(pd.to_numeric(scatter_df["Altitude (km)"], errors="coerce").max()))
+    max_altitude *= 1.04
+
+    for group in groups:
+        hist_group = hist_df[hist_df["Group"] == group]
+        scatter_group = scatter_df[scatter_df["Group"] == group]
+        color = PALETTE.get(group, "#94a3b8")
+        fig.add_trace(go.Scatter(
+            x=[None], y=[None], mode="markers", name=group, legendgroup=group, showlegend=True,
+            marker={"color": color, "size": 9, "symbol": "circle"}, hoverinfo="skip",
+        ), row=1, col=1)
+        if not hist_group.empty:
+            fig.add_trace(go.Histogram(
+                x=hist_group["Altitude (km)"], name=group, legendgroup=group, showlegend=False,
+                nbinsx=35, marker_color=color, opacity=.9,
+                hovertemplate=f"{group}<br>Altitude: %{{x:.0f}} km<br>Satellites: %{{y}}<extra></extra>",
+            ), row=1, col=1)
+        if scatter_group.empty:
+            continue
+        eccentricity = pd.to_numeric(scatter_group["Eccentricity"], errors="coerce").fillna(0).clip(0, 1)
+        inclination = pd.to_numeric(scatter_group["Inclination (°)"], errors="coerce")
+        bands = pd.cut(inclination, bins=[-0.001, 30, 60, 90, float("inf")],
+                       labels=["0–30°", "30–60°", "60–90°", ">90°"], include_lowest=True).astype("string").fillna("Unknown")
+        symbols = {"0–30°": "circle", "30–60°": "diamond", "60–90°": "triangle-up", ">90°": "triangle-down", "Unknown": "x"}
+        custom = pd.DataFrame({"Name": scatter_group["Name"], "Eccentricity": eccentricity,
+                               "Inclination": inclination, "Band": bands}).astype(object).values
+        fig.add_trace(go.Scatter(
+            x=scatter_group["Altitude (km)"], y=scatter_group["Speed (km/s)"], mode="markers",
+            name=group, legendgroup=group, showlegend=False,
+            marker={"color": color, "size": 7 + 11 * eccentricity.pow(.5), "symbol": bands.map(symbols).fillna("x"),
+                    "opacity": .86, "line": {"width": .5, "color": "#e2e8f0"}},
+            customdata=custom,
+            hovertemplate=("%{customdata[0]}<br>Group: " + group + "<br>Altitude: %{x:.1f} km<br>Speed: %{y:.2f} km/s" +
+                           "<br>Eccentricity: %{customdata[1]:.4f}<br>Inclination orbit: %{customdata[2]:.1f}° (%{customdata[3]})<extra></extra>"),
+        ), row=1, col=2)
+
+    regimes = [(0, 2000, "#06b6d4"), (2000, 35000, "#a78bfa"), (35000, max_altitude, "#f59e0b")]
+    for lower, upper, color in regimes:
+        if upper > lower:
+            fig.add_vrect(x0=lower, x1=upper, fillcolor=color, opacity=.13, line_width=0, layer="below", row=1, col=1)
+            fig.add_vrect(x0=lower, x1=upper, fillcolor=color, opacity=.13, line_width=0, layer="below", row=1, col=2)
+    for boundary in (2000, 35000):
+        fig.add_vline(x=boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=1)
+        fig.add_vline(x=boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=2)
+    fig.update_layout(
+        template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, barmode="stack",
+        height=500, margin={"l": 48, "r": 20, "t": 150, "b": 52},
+        legend={"orientation": "h", "x": 0, "y": 1.26, "xanchor": "left", "yanchor": "top",
+                "font": {"size": 10}, "groupclick": "togglegroup", "traceorder": "grouped"},
+    )
+    fig.update_annotations(font={"color": "#94a3b8", "size": 11})
+    fig.update_xaxes(range=[0, max_altitude], title_text="Altitude (km)", gridcolor="#263244")
+    fig.update_yaxes(title_text="Count", gridcolor="#263244", row=1, col=1)
+    fig.update_yaxes(title_text="Speed (km/s)", gridcolor="#263244", row=1, col=2)
+    return fig
+
 def make_regime_donut(df):
     if df.empty: return empty_fig()
     counts = df["Regime"].value_counts().rename_axis("Regime").reset_index(name="Satellites")
@@ -124,7 +195,7 @@ def make_regime_donut(df):
 def make_elevation_line(df, name, min_elev):
     if df.empty: return empty_fig("Choose a satellite to view its profile")
     fig = px.line(df, x="Time (UTC)", y="Elevation (°)", title=f"Predicted elevation · {name}")
-    fig.update_traces(line_color="#06b6d4", line_width=2.5)
+    fig.update_traces(line_color="#0dc916", line_width=2.5)
     if min_elev == 0:
         fig.add_hline(y=0, line_dash="dash", line_color="#ef4444", annotation_text="Horizon · threshold 0°", annotation_position="top right")
     else:

@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 
 from src.orbital_data import CITIES, CELESTRAK_URLS, DISPLAY_GROUP_NAMES, TLE_WARNINGS, compute_elevation_curve, compute_snapshot, get_sky_conditions, load_tle_texts
-from src.visualizations import PALETTE, empty_fig, make_alt_vel_scatter, make_altitude_hist, make_elevation_line, make_regime_donut, make_skyplot, make_visible_bars
+from src.visualizations import empty_fig, make_altitude_speed_panel, make_elevation_line, make_regime_donut, make_skyplot, make_visible_bars
 
 st.set_page_config(page_title="What's Orbiting? · Orbital Intelligence", layout="wide")
 
@@ -72,16 +72,44 @@ background = f"background-image:linear-gradient(rgba(7,11,18,.72),rgba(7,11,18,.
 st.markdown(f"""<style>
 .stApp {{ background:radial-gradient(ellipse at 50% -18%,rgba(12,74,110,.25),transparent 58%),#070b12; {background} background-position:center;background-size:cover;background-attachment:fixed; color:#e2e8f0; }}
 [data-testid="stHeader"] {{ background:rgba(7,11,18,.15); }}
+.stMainBlockContainer [data-testid="stVerticalBlockBorderWrapper"],
+div[data-testid="stVerticalBlockBorderWrapper"] {{ background-color:#11161f !important;background-image:none !important;border:1px solid #202b3a !important;border-radius:12px !important; }}
+div[data-testid="stVerticalBlockBorderWrapper"] > div,
+div[data-testid="stVerticalBlockBorderWrapper"] > div > div {{ background-color:#11161f !important;background-image:none !important;border-radius:12px !important; }}
+.st-key-skyplot-card, .st-key-visible-bars-card, .st-key-orbital-filter-card,
+.st-key-orbital-combined-card, .st-key-prediction-card, .st-key-donut-card,
+.st-key-visible-table-card, .st-key-export-card {{
+    background:#11161f !important;background-color:#11161f !important;background-image:none !important;
+    border:1px solid #202b3a !important;border-radius:12px !important;
+}}
+.st-key-skyplot-card > div, .st-key-visible-bars-card > div, .st-key-orbital-filter-card > div,
+.st-key-orbital-combined-card > div, .st-key-prediction-card > div, .st-key-donut-card > div,
+.st-key-visible-table-card > div, .st-key-export-card > div {{
+    background:#11161f !important;background-color:#11161f !important;background-image:none !important;
+}}
+[data-testid="stExpander"] details {{ background-color:#11161f !important;background-image:none !important;border:1px solid #202b3a !important;border-radius:10px !important; }}
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] details > div {{ background-color:#11161f !important;background-image:none !important;border-radius:10px !important; }}
+[data-testid="stDataFrame"] {{ background-color:#11161f !important;border:1px solid #202b3a !important;border-radius:8px !important;overflow:hidden; }}
 [data-testid="stMetric"] {{ background:#11161f;border:1px solid #202b3a;border-radius:12px;padding:14px 16px; }}
 [data-testid="stMetricLabel"] {{ color:#94a3b8; }} [data-testid="stMetricValue"] {{ color:#06b6d4; }}
-div[data-testid="stVerticalBlockBorderWrapper"] {{ background:rgba(17,22,31,.96);border-color:#202b3a;border-radius:12px; }}
+.sky-hero {{ background:linear-gradient(90deg,rgba(17,22,31,.98),rgba(17,22,31,.82));border:1px solid #202b3a;border-radius:12px;padding:20px 24px;margin:0 0 12px; }}
 .sky-title {{ color:#06b6d4;font-size:2.4rem;font-weight:800;letter-spacing:.11em;margin:0; }}
 .sky-subtitle {{ color:#cbd5e1;font-size:.9rem;letter-spacing:.04em; }}
 .sky-section-title {{ color:#94a3b8;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;margin:0 0 .4rem; }}
 .sky-help {{ color:#aab8ca;font-size:.82rem;line-height:1.55; }}
+.sky-control-spacer {{ height:38px; }}
 .sky-legend {{ display:flex;flex-direction:column;gap:7px;padding:10px 0 0 12px;border-left:1px solid #202b3a;color:#e2e8f0;font-size:.84rem; }}
 .sky-legend-item {{ display:flex;align-items:center;gap:9px; }} .sky-swatch {{ width:11px;height:11px;border-radius:50%;flex:0 0 11px; }}
-.sky-footer {{ color:#94a3b8;font-size:.76rem;line-height:1.6;border-top:1px solid #263244;padding-top:14px; }} .sky-footer a {{ color:#67e8f9; }}
+.sky-shared-legend {{ display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:2px 0 12px;padding:10px 12px;background:#0d131c;border:1px solid #202b3a;border-radius:9px;color:#e2e8f0;font-size:.78rem; }}
+.sky-shared-legend .sky-legend-item {{ white-space:nowrap;gap:7px; }}
+[data-testid="stMultiSelect"] [data-baseweb="tag"] {{ background:#1b2735 !important;border:1px solid #334155 !important; }}
+[data-testid="stMultiSelect"] [data-baseweb="tag"] span {{ color:#e2e8f0 !important; }}
+[data-testid="stMultiSelect"] [data-baseweb="tag"] svg {{ fill:#94a3b8 !important; }}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div,
+[data-testid="stMultiSelect"] [data-baseweb="select"] > div {{ background:#1b2735 !important;border-color:#334155 !important;color:#e2e8f0 !important; }}
+[data-testid="stSlider"] [data-baseweb="slider"] div[role="slider"] {{ background:#06b6d4 !important;border-color:#06b6d4 !important; }}
+.sky-footer {{ color:#cbd5e1;font-size:.76rem;line-height:1.6;background:rgba(11,15,23,.78);border:0;border-radius:0;padding:10px 14px;margin-top:8px; }} .sky-footer a {{ color:#67e8f9; }}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
@@ -119,7 +147,7 @@ with st.spinner("Loading orbital and weather data…"):
         weather = {"cloud_cover": None, "is_day": None}
 
 now = datetime.now(timezone.utc).strftime("UTC · %d/%m/%Y %H:%M")
-st.markdown(f'<div class="sky-title">What\'s orbiting?</div><div class="sky-subtitle">LIVE SKY VIEW · Track satellites above any location <span style="float:right">{now}</span></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="sky-hero"><div class="sky-title">What\'s orbiting?</div><div class="sky-subtitle">LIVE SKY VIEW · Track satellites above any location <span style="float:right">{now}</span></div></div>', unsafe_allow_html=True)
 st.divider()
 
 status_items = []
@@ -172,88 +200,107 @@ for column, label, value in zip(kpis, kpi_labels, kpi_values):
     column.metric(label, value)
 
 sky_col, bars_col = st.columns([7, 5], gap="medium")
-with sky_col, st.container(border=True):
-    st.markdown('<div class="sky-section-title">Sky plot · position above the horizon</div>', unsafe_allow_html=True)
-    if st.button("Reset view", key="reset-skyplot"):
-        st.session_state["skyplot_reset"] = st.session_state.get("skyplot_reset", 0) + 1
-    plot(make_skyplot(visible, min_elevation), f"skyplot-{st.session_state.get('skyplot_reset', 0)}", 500)
-    st.markdown('<div class="sky-help"><b>How to read it:</b> each point is a satellite. Direction around the circle is azimuth: N at the top, E to the right, S at the bottom, W to the left. Distance from the center represents elevation: the edge is 0° (horizon), the center is 90° (overhead). Color identifies the group; hover for satellite details.</div>', unsafe_allow_html=True)
-with bars_col, st.container(border=True):
-    st.markdown('<div class="sky-section-title">Visible satellites by group</div>', unsafe_allow_html=True)
-    plot(make_visible_bars(visible), "visible-bars", 500)
+with sky_col, st.container(border=True, key="skyplot-card"):
+    title_col, reset_col = st.columns([5, 1], gap="small")
+    with title_col:
+        st.markdown('<div class="sky-section-title">Sky plot · position above the horizon</div>', unsafe_allow_html=True)
+    with reset_col:
+        if st.button("Reset view", key="reset-skyplot"):
+            st.session_state["skyplot_reset"] = st.session_state.get("skyplot_reset", 0) + 1
+    plot(make_skyplot(visible, min_elevation), f"skyplot-{st.session_state.get('skyplot_reset', 0)}", 440)
+    st.markdown('<div class="sky-help"><b>How to read it:</b> each point is a satellite. Direction around the circle is azimuth: N at the top, E to the right, S at the bottom, and W to the left. Distance from the center represents elevation: the edge is 0° (horizon), the center is 90° (overhead). Color identifies the group; hover for satellite details.</div>', unsafe_allow_html=True)
+with bars_col, st.container(border=True, key="visible-bars-card"):
+    title_col, spacer_col = st.columns([5, 1], gap="small")
+    with title_col:
+        st.markdown('<div class="sky-section-title">Visible satellites by group</div>', unsafe_allow_html=True)
+    with spacer_col:
+        st.markdown('<div class="sky-control-spacer"></div>', unsafe_allow_html=True)
+    plot(make_visible_bars(visible), "visible-bars", 520)
 
-hist_col, scatter_col, legend_col, donut_col = st.columns([3.5, 5, 2.5, 3], gap="small")
 available_groups = sorted(satellites["Group"].dropna().unique()) if not satellites.empty else []
-with scatter_col:
-    st.markdown('<div class="sky-section-title">Orbital altitude and speed</div>', unsafe_allow_html=True)
-    chart_groups = st.multiselect("Filter groups", available_groups, default=available_groups, format_func=group_label, key="chart-groups")
-    eccentricity_range = st.slider("Filter eccentricity · point size", 0.0, 1.0, (0.0, 1.0), 0.05, key="eccentricity")
-    inclinations = ["0–30°", "30–60°", "60–90°", ">90°", "Unknown"]
-    selected_inclinations = st.multiselect("Filter orbital inclination · point shape", inclinations, default=inclinations, key="inclination")
+with st.container(border=True, key="orbital-combined-card"):
+    st.markdown('<div class="sky-section-title">Orbital altitude distribution and speed</div>', unsafe_allow_html=True)
+    st.caption("These filters apply to both plots below.")
+    filter_groups_col, eccentricity_col, inclination_col = st.columns([1.2, 1, 1.2], gap="medium")
+    with filter_groups_col:
+        chart_groups = st.multiselect("Groups", available_groups, default=available_groups, format_func=group_label, key="chart-groups")
+    with eccentricity_col:
+        eccentricity_range = st.slider("Eccentricity · point size", 0.0, 1.0, (0.0, 1.0), 0.05, key="eccentricity")
+    with inclination_col:
+        inclinations = ["0–30°", "30–60°", "60–90°", ">90°", "Unknown"]
+        selected_inclinations = st.multiselect("Inclination orbit · point shape", inclinations, default=inclinations, key="inclination")
+    chart_data = satellites[satellites["Group"].isin(chart_groups)].copy() if not satellites.empty else satellites.copy()
+    scatter_data = chart_data.copy()
+    if not scatter_data.empty:
+        eccentricity = pd.to_numeric(scatter_data["Eccentricity"], errors="coerce")
+        scatter_data = scatter_data[eccentricity.between(*eccentricity_range, inclusive="both")]
+        inclination = pd.to_numeric(scatter_data["Inclination (°)"], errors="coerce")
+        masks = {
+            "0–30°": inclination.between(0, 30, inclusive="both"),
+            "30–60°": inclination.gt(30) & inclination.le(60),
+            "60–90°": inclination.gt(60) & inclination.le(90),
+            ">90°": inclination.gt(90),
+            "Unknown": inclination.isna(),
+        }
+        keep = pd.Series(False, index=scatter_data.index)
+        for band in selected_inclinations:
+            keep |= masks[band]
+        scatter_data = scatter_data[keep]
+    plot(make_altitude_speed_panel(chart_data, scatter_data), "altitude-speed-panel", 500)
 
-chart_data = satellites[satellites["Group"].isin(chart_groups)].copy() if not satellites.empty else satellites.copy()
-scatter_data = chart_data.copy()
-if not scatter_data.empty:
-    eccentricity = pd.to_numeric(scatter_data["Eccentricity"], errors="coerce")
-    scatter_data = scatter_data[eccentricity.between(*eccentricity_range, inclusive="both")]
-    inclination = pd.to_numeric(scatter_data["Inclination (°)"], errors="coerce")
-    masks = {
-        "0–30°": inclination.between(0, 30, inclusive="both"),
-        "30–60°": inclination.gt(30) & inclination.le(60),
-        "60–90°": inclination.gt(60) & inclination.le(90),
-        ">90°": inclination.gt(90),
-        "Unknown": inclination.isna(),
-    }
-    keep = pd.Series(False, index=scatter_data.index)
-    for band in selected_inclinations:
-        keep |= masks[band]
-    scatter_data = scatter_data[keep]
-with hist_col:
-    st.markdown('<div class="sky-section-title">Orbital altitude distribution</div>', unsafe_allow_html=True)
-    plot(make_altitude_hist(chart_data), "altitude-hist", 380)
-with scatter_col:
-    plot(make_alt_vel_scatter(scatter_data), "alt-vel", 350)
-with legend_col:
-    st.markdown('<div class="sky-section-title">Group colors</div>', unsafe_allow_html=True)
-    legend = "".join(f'<div class="sky-legend-item"><span class="sky-swatch" style="background:{PALETTE.get(group_label(group), "#94a3b8")}"></span>{escape(group_label(group))}</div>' for group in chart_groups)
-    st.markdown(f'<div class="sky-legend">{legend}</div>', unsafe_allow_html=True)
-with donut_col:
-    st.markdown('<div class="sky-section-title">Orbital regime breakdown</div>', unsafe_allow_html=True)
-    plot(make_regime_donut(satellites), "regime-donut", 380)
-
-st.markdown('<div class="sky-section-title">Elevation profile · next 2 hours</div>', unsafe_allow_html=True)
-if satellites.empty:
-    plot(empty_fig("Choose a satellite to view its profile"), "elevation-empty", 400)
-else:
-    satellite_group = st.selectbox("Satellite group", sorted(satellites["Group"].unique()), format_func=group_label)
-    group_rows = satellites[satellites["Group"] == satellite_group].sort_values("Elevation (°)", ascending=False)
-    satellite_name = st.selectbox("Satellite", group_rows["Name"].tolist(), format_func=lambda name: f"{name} ({group_rows.loc[group_rows['Name'].eq(name), 'Elevation (°)'].iloc[0]:.1f}°)")
-    curve = compute_elevation_curve(tle_texts, satellite_name, satellite_group, latitude, longitude)
-    plot(make_elevation_line(curve, satellite_name, min_elevation), "elevation-line", 430)
-
-with st.expander(f"Satellites above the threshold ({min_elevation}°)"):
-    if visible.empty:
-        st.caption("No satellites are above the minimum elevation right now.")
+prediction_col, donut_col = st.columns([2.25, 1], gap="medium")
+with prediction_col, st.container(border=True, key="prediction-card"):
+    st.markdown('<div class="sky-section-title">Elevation profile · next 2 hours</div>', unsafe_allow_html=True)
+    if satellites.empty:
+        plot(empty_fig("Choose a satellite to view its profile"), "elevation-empty", 430)
     else:
-        table = visible.copy()
-        table["Group"] = table["Group"].map(DISPLAY_GROUP_NAMES).fillna(table["Group"])
-        for name, rows in table.groupby("Group", sort=True):
-            count = len(rows)
-            with st.expander(f"{name} · {count} satellite" if count == 1 else f"{name} · {count} satellites"):
-                columns = ["Name", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]
-                st.dataframe(rows[columns].sort_values("Elevation (°)", ascending=False), hide_index=True, use_container_width=True)
+        group_select_col, satellite_select_col = st.columns([1, 1.5], gap="medium")
+        with group_select_col:
+            satellite_group = st.selectbox("Satellite group", sorted(satellites["Group"].unique()), format_func=group_label, key="prediction-group")
+        group_rows = satellites[satellites["Group"] == satellite_group].sort_values("Elevation (°)", ascending=False)
+        with satellite_select_col:
+            satellite_name = st.selectbox("Satellite", group_rows["Name"].tolist(), format_func=lambda name: f"{name} ({group_rows.loc[group_rows['Name'].eq(name), 'Elevation (°)'].iloc[0]:.1f}°)", key="prediction-satellite")
+        curve = compute_elevation_curve(tle_texts, satellite_name, satellite_group, latitude, longitude)
+        plot(make_elevation_line(curve, satellite_name, min_elevation), "elevation-line", 470)
+        if not curve.empty:
+            orbital_epoch = curve.attrs["orbital_epoch_utc"]
+            element_age_days = curve.attrs["orbital_element_age_days"]
+            st.caption(
+                f"Orbital elements epoch: {orbital_epoch.strftime('%Y-%m-%d %H:%M:%S UTC')} · "
+                f"{element_age_days:.1f} days old"
+            )
 
-st.markdown('<div class="sky-section-title">Export snapshot</div>', unsafe_allow_html=True)
-download_all, download_visible = st.columns(2)
-if not satellites.empty:
-    all_data, all_name = make_excel(satellites, "all")
-    visible_data, visible_name = make_excel(visible, "visible")
-    download_all.download_button("Download all", all_data, file_name=all_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
-    download_visible.download_button("Download visible", visible_data, file_name=visible_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, disabled=visible.empty)
-else:
-    download_all.button("Download all", disabled=True, use_container_width=True)
-    download_visible.button("Download visible", disabled=True, use_container_width=True)
+with donut_col, st.container(border=True, key="donut-card"):
+    st.markdown('<div class="sky-section-title">Orbital regime breakdown</div>', unsafe_allow_html=True)
+    plot(make_regime_donut(satellites), "regime-donut", 554)
 
-st.markdown('<div class="sky-footer">Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required.<br>Not real-time data: satellite positions are calculated from the latest available orbital elements, and source data may be cached.</div>', unsafe_allow_html=True)
+with st.container(border=True, key="visible-table-card"):
+    st.markdown('<div class="sky-section-title">Visible satellite details</div>', unsafe_allow_html=True)
+    with st.expander(f"Satellites above the threshold ({min_elevation}°)"):
+        if visible.empty:
+            st.caption("No satellites are above the minimum elevation right now.")
+        else:
+            table = visible.copy()
+            table["Group"] = table["Group"].map(DISPLAY_GROUP_NAMES).fillna(table["Group"])
+            for name, rows in table.groupby("Group", sort=True):
+                count = len(rows)
+                with st.expander(f"{name} · {count} satellite" if count == 1 else f"{name} · {count} satellites"):
+                    columns = ["Name", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]
+                    st.dataframe(rows[columns].sort_values("Elevation (°)", ascending=False), hide_index=True, use_container_width=True)
+
+with st.container(border=True, key="export-card"):
+    st.markdown('<div class="sky-section-title">Export snapshot</div>', unsafe_allow_html=True)
+    download_all, download_visible = st.columns(2)
+    if not satellites.empty:
+        all_data, all_name = make_excel(satellites, "all")
+        visible_data, visible_name = make_excel(visible, "visible")
+        download_all.download_button("Download all", all_data, file_name=all_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+        download_visible.download_button("Download visible", visible_data, file_name=visible_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, disabled=visible.empty)
+    else:
+        download_all.button("Download all", disabled=True, use_container_width=True)
+        download_visible.button("Download visible", disabled=True, use_container_width=True)
+
+footer = 'Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required.<br>Not real-time data: satellite positions are calculated from the latest available orbital elements, and source data may be cached.'
 if apod:
-    st.markdown(f'<div class="sky-footer">Background: NASA Astronomy Picture of the Day — <a href="{escape(apod["permalink"], quote=True)}" target="_blank" rel="noopener noreferrer">{escape(apod["title"])}</a> · Image credit: {escape(apod["credit"])}</div>', unsafe_allow_html=True)
+    footer += f'<br>Background: NASA Astronomy Picture of the Day — <a href="{escape(apod["permalink"], quote=True)}" target="_blank" rel="noopener noreferrer">{escape(apod["title"])}</a> · Image credit: {escape(apod["credit"])}'
+st.markdown(f'<div class="sky-footer">{footer}</div>', unsafe_allow_html=True)
