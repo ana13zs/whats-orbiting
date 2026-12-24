@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from io import BytesIO, StringIO
 
 import dash
-from dash import Input, Output, State, ctx, dcc, html
+from dash import Input, Output, State, ctx, dash_table, dcc, html
 import dash_bootstrap_components as dbc
 import pandas as pd
 import requests
@@ -59,7 +59,7 @@ app.layout = html.Div([
     ], className="sky-header align-items-center py-4 mb-3"),
     dbc.Alert(id="status-alert", is_open=False, className="mb-3"),
     dbc.Row([
-        dbc.Col([html.Label("Observer location", className="sky-label"), dcc.Dropdown(id="city", options=[{"label": name, "value": name} for name in CITIES], value="Finland (Helsinki)", clearable=False)], md=3),
+        dbc.Col([html.Label("Observer location", className="sky-label"), dcc.Dropdown(id="city", options=[{"label": f"{name.split(' (')[1][:-1]}, {name.split(' (')[0]}", "value": name} for name in CITIES], value="Finland (Helsinki)", placeholder="Search city or country…", searchable=True, clearable=False)], md=3),
         dbc.Col([
             html.Label("Constellations / groups", className="sky-label"),
             dbc.Checklist(id="select-all-groups", options=[{"label": "Select all groups", "value": "all"}], value=["all"], switch=True, className="mb-2"),
@@ -70,16 +70,19 @@ app.layout = html.Div([
     ], className="sky-card mb-3 g-3 align-items-center"),
     dbc.Row([
         dbc.Col(html.Div([html.Div(label, className="sky-kpi-label"), html.Div(id=ident, className="sky-kpi-value")], className="sky-card text-center"), md=responsive)
-        for label, ident, responsive in [("Satellites analyzed", "kpi-total", 2), ("Above threshold", "kpi-visible", 2), ("Maximum elevation", "kpi-max-elevation", 3), ("Average speed", "kpi-speed", 3), ("Cloud cover", "kpi-clouds", 2)]
+        for label, ident, responsive in [("Satellites analyzed", "kpi-total", 2), ("Skyplot total", "kpi-visible", 2), ("Maximum elevation", "kpi-max-elevation", 3), ("Average speed", "kpi-speed", 3), ("Cloud cover", "kpi-clouds", 2)]
     ], className="mb-3 g-3"),
     dbc.Row([dbc.Col([
-        chart_card("Sky Plot · position above the horizon", "skyplot", "500px"),
         html.Div([
+            html.Div("Sky Plot · position above the horizon", className="sky-card-title"),
+            dcc.Graph(id="skyplot", style={"height": "500px"}, config={"displaylogo": False}),
+            html.Div([
             html.Strong("How to read it: "),
             "each point is a satellite. The direction around the circle is its azimuth: N at the top, E to the right, S at the bottom, and W to the left. ",
             "Distance from the center represents elevation: the edge is 0° (horizon) and the center is 90° (overhead). ",
             "Color identifies the group; hover over a point to see its name and data.",
-        ], className="sky-chart-help"),
+            ], className="sky-chart-help"),
+        ], className="sky-card"),
     ], md=7), dbc.Col(chart_card("Visible satellites by group", "visible-bars", "500px"), md=5)], className="mb-3 g-3"),
     dbc.Row([dbc.Col(chart_card("Orbital altitude distribution", "altitude-hist"), md=4), dbc.Col(chart_card("Orbital altitude and speed", "alt-vel"), md=4), dbc.Col(chart_card("Orbital regime breakdown", "regime-donut"), md=4)], className="mb-3 g-3"),
     dbc.Row([dbc.Col([
@@ -88,7 +91,7 @@ app.layout = html.Div([
         dcc.Dropdown(id="satellite", placeholder="Choose a satellite", clearable=False),
         dcc.Graph(id="elevation-line", style={"height": "390px"}, config={"displaylogo": False}),
     ], className="sky-card"),], className="mb-3 g-3"),
-    html.Details([html.Summary("Satellites above the threshold"), html.Div(id="satellite-table", className="pt-3")], className="sky-card mb-4"),
+    html.Details([html.Summary("Satellites above the threshold", id="satellite-table-title"), html.Div(id="satellite-table", className="pt-3")], className="sky-card mb-4 satellite-list"),
     html.Div([
         html.Span("Export snapshot: ", className="me-2"),
         dbc.Button("Download all", id="export-all", color="info", outline=True, size="sm", className="me-2"),
@@ -98,6 +101,7 @@ app.layout = html.Div([
     dcc.Download(id="snapshot-download"),
     html.Footer([
         html.Div("Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required."),
+        html.Div("Not real-time data: satellite positions are calculated from the latest available orbital elements, and source data may be cached."),
         html.Div(id="apod-credit", className="apod-credit"),
     ], className="sky-footer py-3"),
     ], fluid=True, className="px-4 px-lg-5 app-content")
@@ -197,10 +201,27 @@ def update_dashboard(city_name, selected_groups, select_all_value, min_elev, ref
         group, name = sat_value.split("::", 1)
         curve_df = compute_elevation_curve(tle_texts, name, group, lat, lon)
         curve = make_elevation_line(curve_df, name, min_elev)
-    table_data = visible[["Name", "Group", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]].sort_values("Elevation (°)", ascending=False).copy()
-    if not table_data.empty:
-        table_data["Group"] = table_data["Group"].map(DISPLAY_GROUP_NAMES).fillna(table_data["Group"])
-    table = dbc.Table.from_dataframe(table_data, striped=True, bordered=False, hover=True, size="sm", responsive=True) if not table_data.empty else html.Div("No satellites are above the minimum elevation right now.", className="text-muted")
+    table_data = visible[["Name", "Group", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]].copy()
+    table_data["Group"] = table_data["Group"].map(DISPLAY_GROUP_NAMES).fillna(table_data["Group"])
+    if table_data.empty:
+        table = html.Div("No satellites are above the minimum elevation right now.", className="text-muted")
+    else:
+        table_columns = ["Name", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]
+        table = html.Div([
+            html.Details([
+                html.Summary(f"{group_name} · {len(group_rows)} satellite" if len(group_rows) == 1 else f"{group_name} · {len(group_rows)} satellites"),
+                dash_table.DataTable(
+                    columns=[{"name": column, "id": column} for column in table_columns],
+                    data=group_rows[table_columns].to_dict("records"),
+                    sort_action="native", sort_mode="multi",
+                    style_table={"overflowX": "auto", "minWidth": "100%"},
+                    style_header={"backgroundColor": "#1e293b", "color": "#67e8f9", "fontWeight": "600", "border": "1px solid #263244"},
+                    style_cell={"backgroundColor": "#11161f", "color": "#e2e8f0", "border": "1px solid #202b3a", "padding": "9px 10px", "fontFamily": "inherit", "fontSize": "0.82rem", "textAlign": "left", "minWidth": "105px", "maxWidth": "260px", "whiteSpace": "normal"},
+                    style_data_conditional=[{"if": {"row_index": "odd"}, "backgroundColor": "#151c27"}],
+                ),
+            ], className="satellite-group-section")
+            for group_name, group_rows in table_data.groupby("Group", sort=True)
+        ], className="satellite-groups")
     return (datetime.now(timezone.utc).strftime("UTC · %d/%m/%Y %H:%M"), status, color, True, selected_groups, select_all_value, apod_style, apod_credit,
         str(len(df_all)), str(len(visible)), max_elev, mean_speed, clouds,
         make_skyplot(visible, min_elev), make_visible_bars(visible), make_altitude_hist(df_all), make_alt_vel_scatter(df_all), make_regime_donut(df_all),
@@ -241,6 +262,10 @@ def export_snapshot(export_all_clicks, export_visible_clicks, snapshot_json, min
                 width = min(max(max(len(str(cell.value or "")) for cell in cells) + 2, 12), 58)
                 sheet.column_dimensions[cells[0].column_letter].width = width
     return dcc.send_bytes(buffer.getvalue(), f"whats-orbiting-{suffix}-{timestamp}.xlsx")
+
+@app.callback(Output("satellite-table-title", "children"), Input("min-elevation", "value"))
+def update_satellite_table_title(min_elev):
+    return f"Satellites above the threshold ({min_elev}°)"
 
 if __name__ == "__main__":
     app.run(debug=False, host="0.0.0.0", port=8050)

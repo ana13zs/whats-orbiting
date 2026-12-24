@@ -28,7 +28,7 @@ def make_skyplot(df, min_elev=0):
     df = _display_groups(df)
     fig = px.scatter_polar(df, r="Elevation (°)", theta="Azimuth (°)", color="Group", hover_name="Name", hover_data={"Altitude (km)": True, "Speed (km/s)": True, "Distance (km)": True}, color_discrete_map=PALETTE)
     fig.update_traces(marker={"size": 10, "line": {"width": .6, "color": "white"}})
-    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 30, "t": 20, "b": 30}, legend={"orientation": "h", "y": -.12})
+    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 190, "t": 18, "b": 30}, legend={"orientation": "v", "x": 1.02, "y": .5, "xanchor": "left", "yanchor": "middle", "font": {"size": 11}})
     return fig
 
 def make_visible_bars(df):

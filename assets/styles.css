@@ -41,16 +41,27 @@ body::before {
   background-repeat:no-repeat;
 }
 .app-content { position:relative; z-index:1; }
-.sky-header { border-bottom:1px solid #263244; }
-.sky-brand { color:#06b6d4; font-weight:850; letter-spacing:.13em; font-size:2rem; }
+.sky-header { border-bottom:1px solid #263244; background:linear-gradient(90deg,rgba(17,22,31,.94) 0%,rgba(17,22,31,.78) 34%,rgba(17,22,31,.38) 62%,rgba(17,22,31,0) 88%); }
+.sky-brand { color:#06b6d4; font-weight:750; letter-spacing:.13em; font-size:2rem; }
 .sky-subtitle,.sky-updated,.sky-footer { color:#94a3b8; font-size:.8rem; letter-spacing:.05em; }
 .sky-updated { text-align:right; }
 .sky-card { background:#11161f; border:1px solid #202b3a; border-radius:12px; padding:16px; }
 .sky-card-title,.sky-label,.sky-kpi-label { color:#94a3b8; font-size:.77rem; text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
 .sky-kpi-value { color:#06b6d4; font-size:1.55rem; font-weight:750; }
-.sky-chart-help { color:#aab8ca; font-size:.84rem; line-height:1.55; padding:0 4px 4px; }
+.sky-chart-help { color:#aab8ca; font-size:.84rem; line-height:1.55; padding:8px 4px 4px; margin-bottom:4px; }
 .sky-footer a { color:#67e8f9; }
 .apod-credit { margin-top:.3rem; max-width:100%; overflow-wrap:anywhere; color:#cbd5e1; font-size:.75rem; line-height:1.45; }
 .Select-control,.Select-menu-outer,.Select__menu,.Select__control { background:#1e293b!important; color:#f8fafc!important; border-color:#334155!important; }
+.Select-value-label,.Select--single>.Select-control .Select-value .Select-value-label,.Select--multi .Select-value-label,.Select-placeholder,.Select-input>input { color:#f8fafc!important; }
+.Select-option { background:#1e293b!important; color:#e2e8f0!important; }
+.Select-option.is-focused { background:#334155!important; color:#fff!important; }
+.Select-option.is-selected { background:#164e63!important; color:#fff!important; }
+.Select--multi .Select-value { background:#164e63!important; border-color:#0e7490!important; }
+.Select--multi .Select-value-icon,.Select--multi .Select-value-label { color:#ecfeff!important; }
 details summary { cursor:pointer; color:#cbd5e1; }
+.satellite-groups { display:grid; gap:10px; }
+.satellite-group-section { padding:10px 12px; border:1px solid #263244; border-radius:9px; background:#0d121a; }
+.satellite-group-section summary { color:#e2e8f0; font-size:.9rem; font-weight:400; padding:2px 0; }
+.satellite-group-section[open] summary { margin-bottom:10px; }
+.satellite-list > summary { color:#e2e8f0; font-weight:400; }
 @media(max-width:767px) { .sky-updated { text-align:left; margin-top:10px; } }
