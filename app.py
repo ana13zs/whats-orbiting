@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from io import BytesIO, StringIO
 
 import dash
-from dash import Input, Output, State, ctx, dash_table, dcc, html
+from dash import ALL, Input, Output, State, ctx, dash_table, dcc, html
 import dash_bootstrap_components as dbc
 import pandas as pd
 import requests
@@ -12,7 +12,7 @@ import re
 from html import unescape
 
 from src.orbital_data import CITIES, CELESTRAK_URLS, DISPLAY_GROUP_NAMES, TLE_WARNINGS, compute_elevation_curve, compute_snapshot, get_sky_conditions, load_tle_texts
-from src.visualizations import make_alt_vel_scatter, make_altitude_hist, make_elevation_line, make_regime_donut, make_skyplot, make_visible_bars
+from src.visualizations import PALETTE, make_alt_vel_scatter, make_altitude_hist, make_elevation_line, make_regime_donut, make_skyplot, make_visible_bars
 
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.DARKLY], title="What’s Orbiting? · Orbital Intelligence")
 server = app.server
@@ -74,7 +74,10 @@ app.layout = html.Div([
     ], className="mb-3 g-3"),
     dbc.Row([dbc.Col([
         html.Div([
-            html.Div("Sky Plot · position above the horizon", className="sky-card-title"),
+            html.Div([
+                html.Div("Sky Plot · position above the horizon", className="sky-card-title mb-0"),
+                dbc.Button("Reset view", id="skyplot-home", color="secondary", outline=True, size="sm", title="Reset skyplot view"),
+            ], className="skyplot-heading"),
             dcc.Graph(id="skyplot", style={"height": "500px"}, config={"displaylogo": False}),
             html.Div([
             html.Strong("How to read it: "),
@@ -84,7 +87,40 @@ app.layout = html.Div([
             ], className="sky-chart-help"),
         ], className="sky-card"),
     ], md=7), dbc.Col(chart_card("Visible satellites by group", "visible-bars", "500px"), md=5)], className="mb-3 g-3"),
-    dbc.Row([dbc.Col(chart_card("Orbital altitude distribution", "altitude-hist"), md=4), dbc.Col(chart_card("Orbital altitude and speed", "alt-vel"), md=4), dbc.Col(chart_card("Orbital regime breakdown", "regime-donut"), md=4)], className="mb-3 g-3"),
+    dbc.Row([dbc.Col(html.Div(dbc.Row([
+        dbc.Col([
+            html.Div("Orbital altitude distribution", className="sky-card-title"),
+            dcc.Graph(id="altitude-hist", style={"height": "360px"}, config={"displaylogo": False}),
+        ], md=4),
+        dbc.Col([
+            html.Div("Orbital altitude and speed", className="sky-card-title"),
+            html.Div([
+                html.Div([
+                    html.Label("Filter eccentricity (point size)", className="scatter-filter-label"),
+                    dcc.RangeSlider(id="eccentricity-filter", min=0, max=1, step=0.05, value=[0, 1], marks={0: "0", 0.5: "0.5", 1: "1"}, tooltip={"placement": "bottom", "always": True}),
+                ], className="scatter-eccentricity-filter"),
+                html.Div([
+                    html.Label("Filter orbital inclination (point shape)", className="scatter-filter-label"),
+                    dcc.Checklist(
+                        id="inclination-filter",
+                        options=[
+                            {"label": "0–30°", "value": "low"},
+                            {"label": "30–60°", "value": "medium"},
+                            {"label": "60–90°", "value": "high"},
+                            {"label": ">90°", "value": "retrograde"},
+                            {"label": "Unknown", "value": "unknown"},
+                        ],
+                        value=["low", "medium", "high", "retrograde", "unknown"],
+                        inline=True,
+                        className="scatter-inclination-options",
+                    ),
+                ], className="scatter-inclination-filter"),
+            ], className="scatter-filters"),
+            dcc.Graph(id="alt-vel", style={"height": "340px"}, config={"displaylogo": False}),
+        ], md=5),
+        dbc.Col(html.Div(id="shared-group-legend", className="shared-group-legend"), md=3, className="shared-group-legend-column"),
+    ], className="g-2 align-items-center orbital-comparison-row"), className="sky-card h-100"), md=9),
+        dbc.Col(chart_card("Orbital regime breakdown", "regime-donut"), md=3)], className="mb-3 g-3"),
     dbc.Row([dbc.Col([
         html.Div("Elevation profile · next 2 hours", className="sky-card-title"),
         dcc.Dropdown(id="satellite-group", placeholder="Choose an orbital group", clearable=False, className="mb-2"),
@@ -98,6 +134,8 @@ app.layout = html.Div([
         dbc.Button("Download visible", id="export-visible", color="info", outline=True, size="sm"),
     ], className="sky-card mb-4"),
     dcc.Store(id="snapshot-data"),
+    dcc.Store(id="group-filter-state"),
+    dcc.Store(id="skyplot-reset-result"),
     dcc.Download(id="snapshot-download"),
     html.Footer([
         html.Div("Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required."),
@@ -107,12 +145,31 @@ app.layout = html.Div([
     ], fluid=True, className="px-4 px-lg-5 app-content")
 ])
 
+app.clientside_callback(
+    """function(n_clicks) {
+        if (!n_clicks) return window.dash_clientside.no_update;
+        const container = document.getElementById('skyplot');
+        const plot = container && container.querySelector('.js-plotly-plot');
+        if (plot && window.Plotly) {
+            window.Plotly.relayout(plot, {
+                'polar.radialaxis.range': [90, 0],
+                'polar.angularaxis.rotation': 90,
+                'polar.angularaxis.direction': 'clockwise'
+            });
+        }
+        return n_clicks;
+    }""",
+    Output("skyplot-reset-result", "data"),
+    Input("skyplot-home", "n_clicks"),
+    prevent_initial_call=True,
+)
+
 @app.callback(
     Output("updated-label", "children"), Output("status-alert", "children"), Output("status-alert", "color"), Output("status-alert", "is_open"),
     Output("groups", "value"), Output("select-all-groups", "value"),
     Output("apod-background", "style"), Output("apod-credit", "children"),
     Output("kpi-total", "children"), Output("kpi-visible", "children"), Output("kpi-max-elevation", "children"), Output("kpi-speed", "children"), Output("kpi-clouds", "children"),
-    Output("skyplot", "figure"), Output("visible-bars", "figure"), Output("altitude-hist", "figure"), Output("alt-vel", "figure"), Output("regime-donut", "figure"),
+    Output("skyplot", "figure"), Output("visible-bars", "figure"), Output("regime-donut", "figure"),
     Output("satellite-group", "options"), Output("satellite-group", "value"),
     Output("satellite", "options"), Output("satellite", "value"), Output("elevation-line", "figure"), Output("satellite-table", "children"), Output("snapshot-data", "data"),
     Input("city", "value"), Input("groups", "value"), Input("select-all-groups", "value"), Input("min-elevation", "value"), Input("refresh", "n_clicks"), Input("satellite-group", "value"), Input("satellite", "value"),
@@ -130,7 +187,7 @@ def update_dashboard(city_name, selected_groups, select_all_value, min_elev, ref
     select_all_value = ["all"] if len(selected_groups) == len(CELESTRAK_URLS) else []
     if not selected_groups:
         empty = make_skyplot(pd.DataFrame(), min_elev)
-        return "", "Select at least one orbital group.", "warning", True, selected_groups, select_all_value, apod_style, apod_credit, "0", "0", "—", "—", "N/A", empty, empty, empty, empty, empty, [], None, [], None, empty, "No data.", None
+        return "", "Select at least one orbital group.", "warning", True, selected_groups, select_all_value, apod_style, apod_credit, "0", "0", "—", "—", "N/A", empty, empty, empty, [], None, [], None, empty, "No data.", None
     error = ""
     sky = {"cloud_cover": None, "is_day": None}
     try:
@@ -224,8 +281,86 @@ def update_dashboard(city_name, selected_groups, select_all_value, min_elev, ref
         ], className="satellite-groups")
     return (datetime.now(timezone.utc).strftime("UTC · %d/%m/%Y %H:%M"), status, color, True, selected_groups, select_all_value, apod_style, apod_credit,
         str(len(df_all)), str(len(visible)), max_elev, mean_speed, clouds,
-        make_skyplot(visible, min_elev), make_visible_bars(visible), make_altitude_hist(df_all), make_alt_vel_scatter(df_all), make_regime_donut(df_all),
+        make_skyplot(visible, min_elev), make_visible_bars(visible), make_regime_donut(df_all),
         sat_group_options, sat_group_value, sat_options, sat_value, curve, table, df_all.to_json(orient="split", date_format="iso"))
+
+@app.callback(
+    Output("shared-group-legend", "children"),
+    Input("snapshot-data", "data"), Input("group-filter-state", "data"),
+)
+def update_shared_group_legend(snapshot_json, selected_groups):
+    if not snapshot_json:
+        return []
+    snapshot = pd.read_json(StringIO(snapshot_json), orient="split")
+    groups = sorted(snapshot["Group"].dropna().unique())
+    active = set(groups) if selected_groups is None else set(selected_groups) & set(groups)
+    return [
+        html.Button([
+            html.Span(className="shared-group-legend-swatch", style={"backgroundColor": PALETTE.get(DISPLAY_GROUP_NAMES.get(group, group), "#94a3b8")}),
+            html.Span(DISPLAY_GROUP_NAMES.get(group, group)),
+        ], id={"type": "shared-group-filter-item", "index": group}, n_clicks=0, type="button",
+           className="shared-group-legend-item" + (" is-inactive" if group not in active else ""),
+           title=("Hide " if group in active else "Show ") + DISPLAY_GROUP_NAMES.get(group, group))
+        for group in groups
+    ]
+
+@app.callback(
+    Output("group-filter-state", "data"),
+    Input({"type": "shared-group-filter-item", "index": ALL}, "n_clicks"),
+    State("group-filter-state", "data"), State("snapshot-data", "data"),
+    prevent_initial_call=True,
+)
+def toggle_shared_group_filter(clicks, selected_groups, snapshot_json):
+    del clicks
+    triggered = ctx.triggered_id
+    if not isinstance(triggered, dict) or not snapshot_json or not ctx.triggered or not ctx.triggered[0].get("value"):
+        return dash.no_update
+    group = triggered.get("index")
+    snapshot = pd.read_json(StringIO(snapshot_json), orient="split")
+    available = set(snapshot["Group"].dropna().unique())
+    active = available if selected_groups is None else set(selected_groups) & available
+    if group in active:
+        active.remove(group)
+    elif group in available:
+        active.add(group)
+    return sorted(active)
+
+@app.callback(
+    Output("altitude-hist", "figure"), Output("alt-vel", "figure"),
+    Input("snapshot-data", "data"), Input("group-filter-state", "data"),
+    Input("eccentricity-filter", "value"), Input("inclination-filter", "value"),
+)
+def update_group_filtered_charts(snapshot_json, selected_groups, eccentricity_range, inclinations):
+    if not snapshot_json:
+        empty = make_altitude_hist(pd.DataFrame())
+        return empty, empty
+    snapshot = pd.read_json(StringIO(snapshot_json), orient="split")
+    if selected_groups is not None:
+        snapshot = snapshot[snapshot["Group"].isin(selected_groups)]
+    histogram_data = snapshot
+    scatter_data = snapshot.copy()
+    if eccentricity_range and len(eccentricity_range) == 2:
+        eccentricity = pd.to_numeric(scatter_data["Eccentricity"], errors="coerce")
+        scatter_data = scatter_data[eccentricity.between(eccentricity_range[0], eccentricity_range[1], inclusive="both")]
+    inclination_column = "Inclination (°)"
+    inclination = pd.to_numeric(scatter_data[inclination_column], errors="coerce")
+    selected_inclinations = set(inclinations or [])
+    inclination_masks = {
+        "low": inclination.between(0, 30, inclusive="both"),
+        "medium": inclination.gt(30) & inclination.le(60),
+        "high": inclination.gt(60) & inclination.le(90),
+        "retrograde": inclination.gt(90),
+        "unknown": inclination.isna(),
+    }
+    if selected_inclinations:
+        keep = pd.Series(False, index=scatter_data.index)
+        for key in selected_inclinations:
+            if key in inclination_masks:
+                keep |= inclination_masks[key]
+        scatter_data = scatter_data[keep]
+    else:
+        scatter_data = scatter_data.iloc[0:0]
+    return make_altitude_hist(histogram_data), make_alt_vel_scatter(scatter_data)
 
 @app.callback(
     Output("snapshot-download", "data"),

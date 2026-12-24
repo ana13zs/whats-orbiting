@@ -47,8 +47,22 @@ body::before {
 .sky-updated { text-align:right; }
 .sky-card { background:#11161f; border:1px solid #202b3a; border-radius:12px; padding:16px; }
 .sky-card-title,.sky-label,.sky-kpi-label { color:#94a3b8; font-size:.77rem; text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
+.skyplot-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
 .sky-kpi-value { color:#06b6d4; font-size:1.55rem; font-weight:750; }
 .sky-chart-help { color:#aab8ca; font-size:.84rem; line-height:1.55; padding:8px 4px 4px; margin-bottom:4px; }
+.scatter-filters { display:grid; grid-template-columns:minmax(145px,.85fr) minmax(0,1.65fr); align-items:start; gap:14px; margin:3px 0 10px; }
+.scatter-filter-label { display:block; color:#cbd5e1; font-size:.72rem; font-weight:600; letter-spacing:.01em; margin-bottom:5px; }
+.scatter-eccentricity-filter { padding:0 8px 0 3px; }
+.scatter-inclination-options { display:flex; flex-wrap:wrap; gap:6px 12px; color:#e2e8f0; font-size:.76rem; line-height:1.35; }
+.scatter-inclination-options label { display:inline-flex!important; align-items:center; gap:5px; white-space:nowrap; margin:0; cursor:pointer; }
+.scatter-inclination-options input { accent-color:#06b6d4; margin:0; width:14px; height:14px; }
+.orbital-comparison-row { min-height:390px; }
+.shared-group-legend-column { align-self:stretch; display:flex; align-items:center; border-left:1px solid #202b3a; padding-left:12px; }
+.shared-group-legend { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; width:100%; }
+.shared-group-legend-item { display:inline-flex; align-items:center; gap:8px; width:100%; padding:3px 0; border:0; background:transparent; color:#e2e8f0; font:inherit; font-size:.8rem; line-height:1.25; text-align:left; white-space:normal; cursor:pointer; }
+.shared-group-legend-item.is-inactive { opacity:.38; }
+.shared-group-legend-item:hover { opacity:1; color:#fff; }
+.shared-group-legend-swatch { display:inline-block; width:11px; height:11px; flex:0 0 11px; border-radius:50%; }
 .sky-footer a { color:#67e8f9; }
 .apod-credit { margin-top:.3rem; max-width:100%; overflow-wrap:anywhere; color:#cbd5e1; font-size:.75rem; line-height:1.45; }
 .Select-control,.Select-menu-outer,.Select__menu,.Select__control { background:#1e293b!important; color:#f8fafc!important; border-color:#334155!important; }
@@ -64,4 +78,4 @@ details summary { cursor:pointer; color:#cbd5e1; }
 .satellite-group-section summary { color:#e2e8f0; font-size:.9rem; font-weight:400; padding:2px 0; }
 .satellite-group-section[open] summary { margin-bottom:10px; }
 .satellite-list > summary { color:#e2e8f0; font-weight:400; }
-@media(max-width:767px) { .sky-updated { text-align:left; margin-top:10px; } }
+@media(max-width:767px) { .sky-updated { text-align:left; margin-top:10px; } .scatter-filters { grid-template-columns:1fr; gap:6px; } .shared-group-legend-column { border-left:0; border-top:1px solid #202b3a; padding:10px 0 0; } .shared-group-legend { flex-direction:row; flex-wrap:wrap; gap:2px 10px; } .shared-group-legend-item { width:auto; } }
