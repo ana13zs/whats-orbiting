@@ -103,7 +103,7 @@ def _download_csv(url: str) -> str:
     response = requests.get(
         url,
         headers={"User-Agent": "What's orbiting?/1.0 (public educational dashboard)", "Accept": "text/csv,text/plain,*/*"},
-        timeout=25,
+        timeout=5,
     )
     if response.status_code != 200:
         detail = " ".join(response.text.split())[:300]
