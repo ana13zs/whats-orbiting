@@ -295,9 +295,11 @@ with st.container(border=True, key="export-card"):
         download_all.button("Download all", disabled=True, use_container_width=True)
         download_visible.button("Download visible", disabled=True, use_container_width=True)
 
-footer = 'Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required.<br>Not real-time data: satellite positions are calculated from the latest available orbital elements, and source data may be cached.'
+footer = 'Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required.<br>'
 if orbital_data_notice:
-    footer += '<br>Some satellite groups may use cached data or may be temporarily unavailable from CelesTrak.'
+    footer += 'Not real-time: positions use the latest available orbital elements; some groups may rely on cached data or be temporarily unavailable from CelesTrak.'
+else:
+    footer += 'Not real-time: satellite positions are calculated from the latest available orbital elements, and source data may be cached.'
 if apod:
     footer += f'<br>Background: NASA Astronomy Picture of the Day — <a href="{escape(apod["permalink"], quote=True)}" target="_blank" rel="noopener noreferrer">{escape(apod["title"])}</a> · Image credit: {escape(apod["credit"])}'
 st.markdown(f'<div class="sky-footer">{footer}</div>', unsafe_allow_html=True)
