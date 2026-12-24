@@ -1,16 +1,17 @@
 """What’s Orbiting? · Track satellites above any location, in a Dash dashboard."""
 
 from datetime import datetime, timezone
+from io import BytesIO, StringIO
 
 import dash
-from dash import Input, Output, ctx, dcc, html
+from dash import Input, Output, State, ctx, dcc, html
 import dash_bootstrap_components as dbc
 import pandas as pd
 import requests
 import re
 from html import unescape
 
-from src.orbital_data import CITIES, CELESTRAK_URLS, TLE_WARNINGS, compute_elevation_curve, compute_snapshot, get_sky_conditions, load_tle_texts
+from src.orbital_data import CITIES, CELESTRAK_URLS, DISPLAY_GROUP_NAMES, TLE_WARNINGS, compute_elevation_curve, compute_snapshot, get_sky_conditions, load_tle_texts
 from src.visualizations import make_alt_vel_scatter, make_altitude_hist, make_elevation_line, make_regime_donut, make_skyplot, make_visible_bars
 
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.DARKLY], title="What’s Orbiting? · Orbital Intelligence")
@@ -59,7 +60,11 @@ app.layout = html.Div([
     dbc.Alert(id="status-alert", is_open=False, className="mb-3"),
     dbc.Row([
         dbc.Col([html.Label("Observer location", className="sky-label"), dcc.Dropdown(id="city", options=[{"label": name, "value": name} for name in CITIES], value="Finland (Helsinki)", clearable=False)], md=3),
-        dbc.Col([html.Label("Constellations / groups", className="sky-label"), dcc.Dropdown(id="groups", options=[{"label": name, "value": name} for name in CELESTRAK_URLS], value=list(CELESTRAK_URLS), multi=True)], md=4),
+        dbc.Col([
+            html.Label("Constellations / groups", className="sky-label"),
+            dbc.Checklist(id="select-all-groups", options=[{"label": "Select all groups", "value": "all"}], value=["all"], switch=True, className="mb-2"),
+            dcc.Dropdown(id="groups", options=[{"label": DISPLAY_GROUP_NAMES.get(name, name), "value": name} for name in CELESTRAK_URLS], value=list(CELESTRAK_URLS), multi=True),
+        ], md=4),
         dbc.Col([html.Label("Minimum elevation", className="sky-label"), dcc.Slider(id="min-elevation", min=0, max=45, step=1, value=10, marks={0: "0°", 10: "10°", 20: "20°", 30: "30°", 45: "45°"})], md=3),
         dbc.Col([html.Label("Actions", className="sky-label"), dbc.Button("Refresh", id="refresh", color="info", outline=True, className="w-100")], md=2),
     ], className="sky-card mb-3 g-3 align-items-center"),
@@ -79,10 +84,18 @@ app.layout = html.Div([
     dbc.Row([dbc.Col(chart_card("Orbital altitude distribution", "altitude-hist"), md=4), dbc.Col(chart_card("Orbital altitude and speed", "alt-vel"), md=4), dbc.Col(chart_card("Orbital regime breakdown", "regime-donut"), md=4)], className="mb-3 g-3"),
     dbc.Row([dbc.Col([
         html.Div("Elevation profile · next 2 hours", className="sky-card-title"),
-        dcc.Dropdown(id="satellite", placeholder="Choose a satellite to view its path", clearable=False),
+        dcc.Dropdown(id="satellite-group", placeholder="Choose an orbital group", clearable=False, className="mb-2"),
+        dcc.Dropdown(id="satellite", placeholder="Choose a satellite", clearable=False),
         dcc.Graph(id="elevation-line", style={"height": "390px"}, config={"displaylogo": False}),
     ], className="sky-card"),], className="mb-3 g-3"),
     html.Details([html.Summary("Satellites above the threshold"), html.Div(id="satellite-table", className="pt-3")], className="sky-card mb-4"),
+    html.Div([
+        html.Span("Export snapshot: ", className="me-2"),
+        dbc.Button("Download all", id="export-all", color="info", outline=True, size="sm", className="me-2"),
+        dbc.Button("Download visible", id="export-visible", color="info", outline=True, size="sm"),
+    ], className="sky-card mb-4"),
+    dcc.Store(id="snapshot-data"),
+    dcc.Download(id="snapshot-download"),
     html.Footer([
         html.Div("Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required."),
         html.Div(id="apod-credit", className="apod-credit"),
@@ -92,22 +105,28 @@ app.layout = html.Div([
 
 @app.callback(
     Output("updated-label", "children"), Output("status-alert", "children"), Output("status-alert", "color"), Output("status-alert", "is_open"),
+    Output("groups", "value"), Output("select-all-groups", "value"),
     Output("apod-background", "style"), Output("apod-credit", "children"),
     Output("kpi-total", "children"), Output("kpi-visible", "children"), Output("kpi-max-elevation", "children"), Output("kpi-speed", "children"), Output("kpi-clouds", "children"),
     Output("skyplot", "figure"), Output("visible-bars", "figure"), Output("altitude-hist", "figure"), Output("alt-vel", "figure"), Output("regime-donut", "figure"),
-    Output("satellite", "options"), Output("satellite", "value"), Output("elevation-line", "figure"), Output("satellite-table", "children"),
-    Input("city", "value"), Input("groups", "value"), Input("min-elevation", "value"), Input("refresh", "n_clicks"), Input("satellite", "value"),
+    Output("satellite-group", "options"), Output("satellite-group", "value"),
+    Output("satellite", "options"), Output("satellite", "value"), Output("elevation-line", "figure"), Output("satellite-table", "children"), Output("snapshot-data", "data"),
+    Input("city", "value"), Input("groups", "value"), Input("select-all-groups", "value"), Input("min-elevation", "value"), Input("refresh", "n_clicks"), Input("satellite-group", "value"), Input("satellite", "value"),
 )
-def update_dashboard(city_name, selected_groups, min_elev, refresh_clicks, selected_satellite):
+def update_dashboard(city_name, selected_groups, select_all_value, min_elev, refresh_clicks, selected_sat_group, selected_satellite):
     del refresh_clicks
     apod = get_apod_image()
     apod_style = {"backgroundImage": f"linear-gradient(rgba(7, 11, 18, .66), rgba(7, 11, 18, .82)), url('{apod['url']}')"} if apod else {}
     apod_credit = ["Background: NASA APOD — ", html.A(apod["title"], href=apod["permalink"], target="_blank", rel="noopener noreferrer"), f" · Credit: {apod['credit']}"] if apod else ""
     lat, lon = CITIES[city_name]
-    selected_groups = selected_groups or []
+    if ctx.triggered_id == "select-all-groups":
+        selected_groups = list(CELESTRAK_URLS) if "all" in (select_all_value or []) else []
+    else:
+        selected_groups = selected_groups or []
+    select_all_value = ["all"] if len(selected_groups) == len(CELESTRAK_URLS) else []
     if not selected_groups:
         empty = make_skyplot(pd.DataFrame(), min_elev)
-        return "", "Select at least one orbital group.", "warning", True, apod_style, apod_credit, "0", "0", "—", "—", "N/A", empty, empty, empty, empty, empty, [], None, empty, "No data."
+        return "", "Select at least one orbital group.", "warning", True, selected_groups, select_all_value, apod_style, apod_credit, "0", "0", "—", "—", "N/A", empty, empty, empty, empty, empty, [], None, [], None, empty, "No data.", None
     error = ""
     sky = {"cloud_cover": None, "is_day": None}
     try:
@@ -127,55 +146,101 @@ def update_dashboard(city_name, selected_groups, min_elev, refresh_clicks, selec
     mean_speed = f"{df_all['Speed (km/s)'].mean():.2f} km/s" if not df_all.empty else "—"
     clouds = f"{sky['cloud_cover']}%" if sky["cloud_cover"] is not None else "N/A"
     status_messages = []
-    status_colors = []
+    status_priority = None
+    priority_rank = {"success": 0, "info": 1, "warning": 2, "danger": 3}
+
+    def add_status(message, priority):
+        nonlocal status_priority
+        status_messages.append(message)
+        if status_priority is None or priority_rank[priority] > priority_rank[status_priority]:
+            status_priority = priority
+
     if error:
-        status_messages.append(f"Orbital data error: {error}")
-        status_colors.append("danger")
+        add_status(f"Orbital data error: {error}", "danger")
     if unavailable_groups:
-        details = " | ".join(f"{group}: {TLE_WARNINGS.get(group, 'no response available')}" for group in unavailable_groups)
-        status_messages.append("CelesTrak could not load some groups. " + details)
-        status_colors.append("warning")
+        details = " | ".join(f"{DISPLAY_GROUP_NAMES.get(group, group)}: {TLE_WARNINGS.get(group, 'no response available')}" for group in unavailable_groups)
+        add_status("CelesTrak could not load some groups. " + details, "warning")
     other_warnings = {group: message for group, message in TLE_WARNINGS.items() if group not in unavailable_groups}
     if other_warnings:
-        details = " | ".join(f"{group}: {message}" for group, message in other_warnings.items())
-        status_messages.append("Using available orbital data. " + details)
-        status_colors.append("warning")
+        details = " | ".join(f"{DISPLAY_GROUP_NAMES.get(group, group)}: {message}" for group, message in other_warnings.items())
+        add_status("Using available orbital data. " + details, "warning")
     if sky["cloud_cover"] is None:
-        status_messages.append("Weather conditions are temporarily unavailable.")
-        status_colors.append("warning")
+        add_status("Weather conditions are temporarily unavailable.", "warning")
     elif sky["is_day"]:
-        if sky["cloud_cover"] == 0:
-            status_messages.append(f"Clear skies (0% cloud cover) in {city_name}, but daylight makes satellite spotting unlikely.")
+        if sky["cloud_cover"] >= 70:
+            add_status(f"Daylight and very cloudy skies ({sky['cloud_cover']}% cloud cover) make satellite spotting unlikely in {city_name}.", "danger")
+        elif sky["cloud_cover"] >= 30:
+            add_status(f"Daylight and cloudy skies ({sky['cloud_cover']}% cloud cover) make satellite spotting unlikely in {city_name}.", "warning")
         else:
-            status_messages.append(f"Daylight makes satellite spotting unlikely in {city_name} ({sky['cloud_cover']}% cloud cover).")
-        status_colors.append("info")
+            add_status(f"Daylight makes satellite spotting unlikely in {city_name} ({sky['cloud_cover']}% cloud cover).", "info")
     elif sky["cloud_cover"] < 30:
-        status_messages.append(f"Suitable for visual observation · night and clear skies ({sky['cloud_cover']}% cloud cover).")
-        status_colors.append("success")
+        add_status(f"Suitable for visual observation · night and clear skies ({sky['cloud_cover']}% cloud cover).", "success")
     elif sky["cloud_cover"] < 70:
-        status_messages.append(f"Partial viewing conditions · night with scattered clouds ({sky['cloud_cover']}%).")
-        status_colors.append("warning")
+        add_status(f"Partial viewing conditions · night with scattered clouds ({sky['cloud_cover']}%).", "warning")
     else:
-        status_messages.append(f"Very cloudy skies · {sky['cloud_cover']}% cloud cover in {city_name}.")
-        status_colors.append("danger")
+        add_status(f"Very cloudy skies · {sky['cloud_cover']}% cloud cover in {city_name}.", "danger")
     status = " · ".join(status_messages)
-    color = max(status_colors, key={"success": 0, "info": 1, "warning": 2, "danger": 3}.get) if status_colors else "info"
+    color = status_priority or "info"
+    sat_group_options = []
+    sat_group_value = None
     sat_options = []
     sat_value = None
     curve = make_elevation_line(pd.DataFrame(), "", min_elev)
     if not df_all.empty:
-        ordered = df_all.sort_values("Elevation (°)", ascending=False)
-        sat_options = [{"label": f"{r['Name']} · {r['Group']} ({r['Elevation (°)']:.1f}°)", "value": f"{r['Group']}::{r['Name']}"} for _, r in ordered.iterrows()]
+        available_sat_groups = sorted(df_all["Group"].unique())
+        sat_group_options = [{"label": DISPLAY_GROUP_NAMES.get(group, group), "value": group} for group in available_sat_groups]
+        sat_group_value = selected_sat_group if selected_sat_group in available_sat_groups else available_sat_groups[0]
+        group_satellites = df_all[df_all["Group"] == sat_group_value].sort_values("Elevation (°)", ascending=False)
+        sat_options = [{"label": f"{r['Name']} ({r['Elevation (°)']:.1f}°)", "value": f"{r['Group']}::{r['Name']}"} for _, r in group_satellites.iterrows()]
         valid_values = {item["value"] for item in sat_options}
         sat_value = selected_satellite if selected_satellite in valid_values else sat_options[0]["value"]
         group, name = sat_value.split("::", 1)
         curve_df = compute_elevation_curve(tle_texts, name, group, lat, lon)
         curve = make_elevation_line(curve_df, name, min_elev)
-    table = dbc.Table.from_dataframe(visible.sort_values("Elevation (°)", ascending=False), striped=True, bordered=False, hover=True, size="sm", responsive=True) if not visible.empty else html.Div("No satellites are above the minimum elevation right now.", className="text-muted")
-    return (datetime.now(timezone.utc).strftime("UTC · %d/%m/%Y %H:%M"), status, color, True, apod_style, apod_credit,
+    table_data = visible[["Name", "Group", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]].sort_values("Elevation (°)", ascending=False).copy()
+    if not table_data.empty:
+        table_data["Group"] = table_data["Group"].map(DISPLAY_GROUP_NAMES).fillna(table_data["Group"])
+    table = dbc.Table.from_dataframe(table_data, striped=True, bordered=False, hover=True, size="sm", responsive=True) if not table_data.empty else html.Div("No satellites are above the minimum elevation right now.", className="text-muted")
+    return (datetime.now(timezone.utc).strftime("UTC · %d/%m/%Y %H:%M"), status, color, True, selected_groups, select_all_value, apod_style, apod_credit,
         str(len(df_all)), str(len(visible)), max_elev, mean_speed, clouds,
         make_skyplot(visible, min_elev), make_visible_bars(visible), make_altitude_hist(df_all), make_alt_vel_scatter(df_all), make_regime_donut(df_all),
-        sat_options, sat_value, curve, table)
+        sat_group_options, sat_group_value, sat_options, sat_value, curve, table, df_all.to_json(orient="split", date_format="iso"))
+
+@app.callback(
+    Output("snapshot-download", "data"),
+    Input("export-all", "n_clicks"), Input("export-visible", "n_clicks"),
+    State("snapshot-data", "data"), State("min-elevation", "value"),
+    prevent_initial_call=True,
+)
+def export_snapshot(export_all_clicks, export_visible_clicks, snapshot_json, min_elev):
+    del export_all_clicks, export_visible_clicks
+    if not snapshot_json:
+        return dash.no_update
+    snapshot = pd.read_json(StringIO(snapshot_json), orient="split")
+    if ctx.triggered_id == "export-visible":
+        snapshot = snapshot[snapshot["Elevation (°)"] >= min_elev].copy()
+    snapshot["Group"] = snapshot["Group"].map(DISPLAY_GROUP_NAMES).fillna(snapshot["Group"])
+    suffix = "visible" if ctx.triggered_id == "export-visible" else "all"
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-UTC")
+    field_guide = pd.DataFrame([
+        ("Name / Group", "Satellite name and the display name of its CelesTrak source group."),
+        ("Snapshot time / observer coordinates", "UTC calculation time and observer latitude, longitude, and assumed height (0 m)."),
+        ("OMM … columns", "Every field present in CelesTrak's source OMM CSV for that satellite, including identifiers, epoch, orbital elements, and metadata."),
+        ("Named orbital element columns", "Readable copies of the key OMM inputs used by Skyfield/SGP4; angles are in degrees."),
+        ("Azimuth / Elevation / Distance", "Calculated at the selected observer location and current snapshot time."),
+        ("Altitude / Speed / Regime", "Calculated current orbital altitude, inertial speed, and the app's LEO/MEO/GEO band."),
+    ], columns=["Columns", "Meaning"])
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        snapshot.to_excel(writer, sheet_name="Satellite snapshot", index=False)
+        field_guide.to_excel(writer, sheet_name="Field guide", index=False)
+        for sheet in writer.book.worksheets:
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for cells in sheet.columns:
+                width = min(max(max(len(str(cell.value or "")) for cell in cells) + 2, 12), 58)
+                sheet.column_dimensions[cells[0].column_letter].width = width
+    return dcc.send_bytes(buffer.getvalue(), f"whats-orbiting-{suffix}-{timestamp}.xlsx")
 
 if __name__ == "__main__":
     app.run(debug=False, host="0.0.0.0", port=8050)

@@ -3,9 +3,20 @@
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from src.orbital_data import DISPLAY_GROUP_NAMES
 
-PALETTE = {"Space Stations (ISS)": "#f59e0b", "Galileo (EU)": "#06b6d4", "GPS (US)": "#22c55e", "Starlink (sample)": "#a78bfa"}
+PALETTE = {
+    "Space stations": "#f59e0b", "Galileo": "#06b6d4", "GPS": "#c2c522", "Starlink (sample)": "#a78bfa",
+    "Earth observation": "#3b82f6", "Weather satellites": "#ffe819", "Space & Earth science": "#ec4899",
+    "Synthetic Aperture Radar (SAR)": "#f97316", "Planet Labs": "#ef4444", "Spire Global": "#14b8a6",
+    "Eutelsat OneWeb": "#8b5cf6", "Amazon Leo": "#09775c", "Eutelsat Group": "#84cc16", "SES": "#fb7185",
+}
 BG = "#11161f"
+
+def _display_groups(df):
+    result = df.copy()
+    result["Group"] = result["Group"].map(DISPLAY_GROUP_NAMES).fillna(result["Group"])
+    return result
 
 def empty_fig(message="No satellites match this filter"):
     fig = go.Figure()
@@ -14,6 +25,7 @@ def empty_fig(message="No satellites match this filter"):
 
 def make_skyplot(df, min_elev=0):
     if df.empty: return empty_fig("No satellites are above the minimum elevation")
+    df = _display_groups(df)
     fig = px.scatter_polar(df, r="Elevation (°)", theta="Azimuth (°)", color="Group", hover_name="Name", hover_data={"Altitude (km)": True, "Speed (km/s)": True, "Distance (km)": True}, color_discrete_map=PALETTE)
     fig.update_traces(marker={"size": 10, "line": {"width": .6, "color": "white"}})
     fig.update_layout(template="plotly_dark", paper_bgcolor=BG, polar={"bgcolor": "#0b0f17", "radialaxis": {"range": [90, 0], "tickvals": [0, 30, 60, 90], "title": "Elevation · °"}, "angularaxis": {"direction": "clockwise", "rotation": 90, "tickvals": [0, 90, 180, 270], "ticktext": ["N", "E", "S", "W"]}}, margin={"l": 30, "r": 30, "t": 20, "b": 30}, legend={"orientation": "h", "y": -.12})
@@ -21,19 +33,23 @@ def make_skyplot(df, min_elev=0):
 
 def make_visible_bars(df):
     if df.empty: return empty_fig()
+    df = _display_groups(df)
     counts = df["Group"].value_counts().rename_axis("Group").reset_index(name="Visible satellites")
-    fig = px.bar(counts, x="Group", y="Visible satellites", color="Group", color_discrete_map=PALETTE, text_auto=True)
-    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, showlegend=False, margin={"l": 35, "r": 15, "t": 10, "b": 40})
+    fig = px.bar(counts, x="Visible satellites", y="Group", color="Group", color_discrete_map=PALETTE, text_auto=True, orientation="h")
+    fig.update_yaxes(categoryorder="total ascending")
+    fig.update_layout(template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, showlegend=False, margin={"l": 155, "r": 15, "t": 10, "b": 40})
     return fig
 
 def make_altitude_hist(df):
     if df.empty: return empty_fig()
+    df = _display_groups(df)
     fig = px.histogram(df, x="Altitude (km)", color="Group", nbins=35, color_discrete_map=PALETTE, barmode="stack")
     fig.update_layout(template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, margin={"l": 35, "r": 15, "t": 10, "b": 40})
     return fig
 
 def make_alt_vel_scatter(df):
     if df.empty: return empty_fig()
+    df = _display_groups(df)
     fig = px.scatter(df, x="Altitude (km)", y="Speed (km/s)", color="Group", hover_name="Name", color_discrete_map=PALETTE, opacity=.82)
     fig.update_layout(template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, margin={"l": 45, "r": 15, "t": 10, "b": 40})
     return fig

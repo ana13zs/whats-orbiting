@@ -21,9 +21,40 @@ CELESTRAK_URLS = {
     "Galileo (EU)": "https://celestrak.org/NORAD/elements/gp.php?GROUP=GALILEO&FORMAT=CSV",
     "GPS (US)": "https://celestrak.org/NORAD/elements/gp.php?GROUP=GPS-OPS&FORMAT=CSV",
     "Starlink (sample)": "https://celestrak.org/NORAD/elements/gp.php?GROUP=STARLINK&FORMAT=CSV",
+    "Earth Resources": "https://celestrak.org/NORAD/elements/gp.php?GROUP=EARTH-RESOURCES&FORMAT=CSV",
+    "Weather": "https://celestrak.org/NORAD/elements/gp.php?GROUP=WEATHER&FORMAT=CSV",
+    "Space & Earth Science": "https://celestrak.org/NORAD/elements/gp.php?GROUP=SCIENCE&FORMAT=CSV",
+    "Synthetic Aperture Radar": "https://celestrak.org/NORAD/elements/gp.php?GROUP=SAR&FORMAT=CSV",
+    "Planet": "https://celestrak.org/NORAD/elements/gp.php?GROUP=PLANET&FORMAT=CSV",
+    "Spire": "https://celestrak.org/NORAD/elements/gp.php?GROUP=SPIRE&FORMAT=CSV",
+    "OneWeb": "https://celestrak.org/NORAD/elements/gp.php?GROUP=ONEWEB&FORMAT=CSV",
+    "Kuiper": "https://celestrak.org/NORAD/elements/gp.php?GROUP=KUIPER&FORMAT=CSV",
+    "Eutelsat": "https://celestrak.org/NORAD/elements/gp.php?GROUP=EUTELSAT&FORMAT=CSV",
+    "SES": "https://celestrak.org/NORAD/elements/gp.php?GROUP=SES&FORMAT=CSV",
+}
+DISPLAY_GROUP_NAMES = {
+    "Space Stations (ISS)": "Space stations",
+    "Galileo (EU)": "Galileo",
+    "GPS (US)": "GPS",
+    "Starlink (sample)": "Starlink (sample)",
+    "Earth Resources": "Earth observation",
+    "Weather": "Weather satellites",
+    "Space & Earth Science": "Space & Earth science",
+    "Synthetic Aperture Radar": "Synthetic Aperture Radar (SAR)",
+    "Planet": "Planet Labs",
+    "Spire": "Spire Global",
+    "OneWeb": "Eutelsat OneWeb",
+    "Kuiper": "Amazon Leo",
+    "Eutelsat": "Eutelsat Group",
+    "SES": "SES",
 }
 STARLINK_SUPGP_URL = "https://celestrak.org/NORAD/elements/supplemental/sup-gp.php?FILE=starlink&FORMAT=CSV"
-MAX_PER_GROUP = {"Space Stations (ISS)": 30, "Galileo (EU)": 40, "GPS (US)": 40, "Starlink (sample)": 200}
+MAX_PER_GROUP = {
+    "Space Stations (ISS)": 30, "Galileo (EU)": 40, "GPS (US)": 40, "Starlink (sample)": 200,
+    "Earth Resources": 80, "Weather": 80, "Space & Earth Science": 80,
+    "Synthetic Aperture Radar": 80, "Planet": 80, "Spire": 80,
+    "OneWeb": 100, "Kuiper": 100, "Eutelsat": 80, "SES": 80,
+}
 CITIES = {
     "Finland (Helsinki)": (60.1699, 24.9384), "Spain (Madrid)": (40.4168, -3.7038),
     "Spain (Malaga)": (36.7213, -4.4214), "Denmark (Copenhagen)": (55.6761, 12.5683),
@@ -36,6 +67,10 @@ _CACHE_DIR = Path(__file__).resolve().parents[1] / ".cache"
 _CACHE_FILES = {
     "Space Stations (ISS)": "stations.csv", "Galileo (EU)": "galileo.csv",
     "GPS (US)": "gps-ops.csv", "Starlink (sample)": "starlink.csv",
+    "Earth Resources": "earth-resources.csv", "Weather": "weather.csv",
+    "Space & Earth Science": "space-earth-science.csv", "Synthetic Aperture Radar": "synthetic-aperture-radar.csv",
+    "Planet": "planet.csv", "Spire": "spire.csv", "OneWeb": "oneweb.csv",
+    "Kuiper": "kuiper.csv", "Eutelsat": "eutelsat.csv", "SES": "ses.csv",
 }
 _WEATHER_CACHE: dict[tuple[float, float], tuple[dict, datetime]] = {}
 TLE_WARNINGS: dict[str, str] = {}
@@ -163,7 +198,8 @@ def get_sky_conditions(lat: float, lon: float, refresh: bool = False) -> dict:
     response = requests.get("https://api.open-meteo.com/v1/forecast", params={"latitude": lat, "longitude": lon, "current": "cloud_cover,is_day", "timezone": "UTC"}, timeout=15)
     response.raise_for_status()
     current = response.json()["current"]
-    result = {"cloud_cover": current.get("cloud_cover"), "is_day": bool(current["is_day"]) if current.get("is_day") is not None else None}
+    is_day_value = current.get("is_day")
+    result = {"cloud_cover": current.get("cloud_cover"), "is_day": bool(int(is_day_value)) if is_day_value is not None else None}
     _WEATHER_CACHE[key] = (result, now)
     return result
 
@@ -179,11 +215,24 @@ def _parse_tle_text(text: str, group: str):
     return satellites
 
 def compute_snapshot(tle_texts: dict[str, str], lat: float, lon: float) -> pd.DataFrame:
-    columns = ["Name", "Group", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]
+    columns = ["Snapshot time (UTC)", "Observer latitude (°)", "Observer longitude (°)", "Observer height (m)", "Name", "Group", "NORAD catalog ID", "Object ID", "Orbital element epoch (UTC)", "Mean motion (rev/day)", "Mean motion derivative", "Mean motion second derivative", "Eccentricity", "Inclination (°)", "RAAN (°)", "Argument of pericenter (°)", "Mean anomaly (°)", "BSTAR", "Element set number", "Revolutions at epoch", "Ephemeris type", "Classification", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]
+    source_fields = {
+        "NORAD catalog ID": "NORAD_CAT_ID", "Object ID": "OBJECT_ID", "Orbital element epoch (UTC)": "EPOCH",
+        "Mean motion (rev/day)": "MEAN_MOTION", "Mean motion derivative": "MEAN_MOTION_DOT", "Mean motion second derivative": "MEAN_MOTION_DDOT",
+        "Eccentricity": "ECCENTRICITY", "Inclination (°)": "INCLINATION",
+        "RAAN (°)": "RA_OF_ASC_NODE", "Argument of pericenter (°)": "ARG_OF_PERICENTER",
+        "Mean anomaly (°)": "MEAN_ANOMALY", "BSTAR": "BSTAR", "Element set number": "ELEMENT_SET_NO",
+        "Revolutions at epoch": "REV_AT_EPOCH", "Ephemeris type": "EPHEMERIS_TYPE", "Classification": "CLASSIFICATION_TYPE",
+    }
     now = _TS.now()
+    snapshot_time = now.utc_datetime().isoformat()
     observer = wgs84.latlon(lat, lon)
     rows = []
     for group, text in tle_texts.items():
+        source_by_name = {
+            (fields.get("OBJECT_NAME") or fields.get("NORAD_CAT_ID") or "Unknown satellite").strip(): fields
+            for fields in csv.DictReader(io.StringIO(text))
+        }
         for name, satellite in _parse_tle_text(text, group):
             try:
                 geo = satellite.at(now)
@@ -191,9 +240,18 @@ def compute_snapshot(tle_texts: dict[str, str], lat: float, lon: float) -> pd.Da
                 elevation, azimuth, distance = (satellite - observer).at(now).altaz()
                 speed = float(np.linalg.norm(geo.velocity.km_per_s))
                 regime = "LEO (<2,000 km)" if altitude < 2000 else "MEO (2,000–35,000 km)" if altitude < 35000 else "GEO (>35,000 km)"
-                rows.append({"Name": name, "Group": group, "Azimuth (°)": round(azimuth.degrees, 1), "Elevation (°)": round(elevation.degrees, 1), "Distance (km)": round(distance.km), "Altitude (km)": round(altitude, 1), "Speed (km/s)": round(speed, 2), "Regime": regime})
+                source = source_by_name.get(name, {})
+                row = {"Snapshot time (UTC)": snapshot_time, "Observer latitude (°)": lat, "Observer longitude (°)": lon, "Observer height (m)": 0, "Name": name, "Group": group}
+                row.update({label: source.get(field) for label, field in source_fields.items()})
+                row.update({f"OMM {field}": value for field, value in source.items()})
+                row.update({"Azimuth (°)": round(azimuth.degrees, 1), "Elevation (°)": round(elevation.degrees, 1), "Distance (km)": round(distance.km), "Altitude (km)": round(altitude, 1), "Speed (km/s)": round(speed, 2), "Regime": regime})
+                rows.append(row)
             except (ValueError, ArithmeticError) as exc: logger.debug("Propagation failed for %s: %s", name, exc)
-    return pd.DataFrame(rows, columns=columns)
+    omm_columns = set()
+    for text in tle_texts.values():
+        reader = csv.DictReader(io.StringIO(text))
+        omm_columns.update(f"OMM {field}" for field in (reader.fieldnames or []))
+    return pd.DataFrame(rows).reindex(columns=columns + sorted(omm_columns))
 
 def compute_elevation_curve(tle_texts: dict[str, str], sat_name: str, group: str, lat: float, lon: float, minutes: int = 120) -> pd.DataFrame:
     empty_columns = ["Time (UTC)", "Elevation (°)"]
