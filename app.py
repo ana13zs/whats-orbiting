@@ -255,10 +255,10 @@ with prediction_col, st.container(border=True, key="prediction-card"):
         if not curve.empty:
             orbital_epoch = curve.attrs["orbital_epoch_utc"]
             element_age_days = curve.attrs["orbital_element_age_days"]
-            st.caption(
-                f"Orbital elements epoch: {orbital_epoch.strftime('%Y-%m-%d %H:%M:%S UTC')} · "
-                f"{element_age_days:.1f} days old"
-            )
+            # st.caption(
+            #     f"Orbital elements epoch: {orbital_epoch.strftime('%Y-%m-%d %H:%M:%S UTC')} · "
+            #     f"{element_age_days:.1f} days old"
+            # )
 
 with donut_col, st.container(border=True, key="donut-card"):
     st.markdown('<div class="sky-section-title">Orbital regime breakdown</div>', unsafe_allow_html=True)
