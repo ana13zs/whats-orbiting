@@ -1,5 +1,7 @@
 """Plotly figures for What's orbiting?."""
 
+import math
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -98,18 +100,29 @@ def make_altitude_speed_panel(hist_df, scatter_df):
     """Stacked altitude counts and orbital scatter with one linked group legend."""
     hist_df = _display_groups(hist_df) if not hist_df.empty else hist_df.copy()
     scatter_df = _display_groups(scatter_df) if not scatter_df.empty else scatter_df.copy()
+    for frame in (hist_df, scatter_df):
+        if not frame.empty:
+            frame["Altitude (km)"] = pd.to_numeric(frame["Altitude (km)"], errors="coerce")
+    hist_df = hist_df[hist_df["Altitude (km)"].gt(0)] if not hist_df.empty else hist_df
+    scatter_df = scatter_df[scatter_df["Altitude (km)"].gt(0)] if not scatter_df.empty else scatter_df
     groups = sorted(set(hist_df["Group"].dropna()) | set(scatter_df["Group"].dropna()))
     if not groups:
         return empty_fig()
 
     fig = make_subplots(rows=1, cols=2, horizontal_spacing=.13,
                         subplot_titles=("Orbital altitude distribution", "Orbital altitude and speed"))
-    max_altitude = 1.0
+    altitude_values = []
     if not hist_df.empty:
-        max_altitude = max(max_altitude, float(pd.to_numeric(hist_df["Altitude (km)"], errors="coerce").max()))
+        altitude_values.extend(hist_df["Altitude (km)"].dropna().tolist())
     if not scatter_df.empty:
-        max_altitude = max(max_altitude, float(pd.to_numeric(scatter_df["Altitude (km)"], errors="coerce").max()))
-    max_altitude *= 1.04
+        altitude_values.extend(scatter_df["Altitude (km)"].dropna().tolist())
+    min_altitude = min(altitude_values)
+    max_altitude = max(altitude_values) * 1.04
+    log_min = math.log10(min_altitude)
+    log_max = math.log10(max_altitude)
+    log_edges = np.linspace(log_min, log_max, 36)
+    log_centers = (log_edges[:-1] + log_edges[1:]) / 2
+    bin_width = log_edges[1] - log_edges[0]
 
     for group in groups:
         hist_group = hist_df[hist_df["Group"] == group]
@@ -120,10 +133,14 @@ def make_altitude_speed_panel(hist_df, scatter_df):
             marker={"color": color, "size": 9, "symbol": "circle"}, hoverinfo="skip",
         ), row=1, col=1)
         if not hist_group.empty:
-            fig.add_trace(go.Histogram(
-                x=hist_group["Altitude (km)"], name=group, legendgroup=group, showlegend=False,
-                nbinsx=35, marker_color=color, opacity=.9,
-                hovertemplate=f"{group}<br>Altitude: %{{x:.0f}} km<br>Satellites: %{{y}}<extra></extra>",
+            counts, _ = np.histogram(np.log10(hist_group["Altitude (km)"].to_numpy()), bins=log_edges)
+            bin_ranges = np.column_stack((10 ** log_edges[:-1], 10 ** log_edges[1:]))
+            fig.add_trace(go.Bar(
+                x=log_centers, y=counts, width=bin_width * .98,
+                name=group, legendgroup=group, showlegend=False,
+                marker_color=color, opacity=.9, customdata=bin_ranges,
+                hovertemplate=(f"{group}<br>Altitude: %{{customdata[0]:.0f}}–%{{customdata[1]:.0f}} km" +
+                               "<br>Satellites: %{y}<extra></extra>"),
             ), row=1, col=1)
         if scatter_group.empty:
             continue
@@ -133,25 +150,31 @@ def make_altitude_speed_panel(hist_df, scatter_df):
                        labels=["0–30°", "30–60°", "60–90°", ">90°"], include_lowest=True).astype("string").fillna("Unknown")
         symbols = {"0–30°": "circle", "30–60°": "diamond", "60–90°": "triangle-up", ">90°": "triangle-down", "Unknown": "x"}
         custom = pd.DataFrame({"Name": scatter_group["Name"], "Eccentricity": eccentricity,
-                               "Inclination": inclination, "Band": bands}).astype(object).values
+                               "Inclination": inclination, "Band": bands,
+                               "Altitude": scatter_group["Altitude (km)"]}).astype(object).values
         fig.add_trace(go.Scatter(
-            x=scatter_group["Altitude (km)"], y=scatter_group["Speed (km/s)"], mode="markers",
+            x=np.log10(scatter_group["Altitude (km)"].to_numpy()), y=scatter_group["Speed (km/s)"], mode="markers",
             name=group, legendgroup=group, showlegend=False,
             marker={"color": color, "size": 7 + 11 * eccentricity.pow(.5), "symbol": bands.map(symbols).fillna("x"),
                     "opacity": .86, "line": {"width": .5, "color": "#e2e8f0"}},
             customdata=custom,
-            hovertemplate=("%{customdata[0]}<br>Group: " + group + "<br>Altitude: %{x:.1f} km<br>Speed: %{y:.2f} km/s" +
+            hovertemplate=("%{customdata[0]}<br>Group: " + group + "<br>Altitude: %{customdata[4]:.1f} km<br>Speed: %{y:.2f} km/s" +
                            "<br>Eccentricity: %{customdata[1]:.4f}<br>Inclination orbit: %{customdata[2]:.1f}° (%{customdata[3]})<extra></extra>"),
         ), row=1, col=2)
 
-    regimes = [(0, 2000, "#06b6d4"), (2000, 35000, "#a78bfa"), (35000, max_altitude, "#f59e0b")]
+    regimes = [(min_altitude, 2000, "#06b6d4"), (2000, 35000, "#a78bfa"), (35000, max_altitude, "#f59e0b")]
     for lower, upper, color in regimes:
+        lower = max(lower, min_altitude)
+        upper = min(upper, max_altitude)
         if upper > lower:
-            fig.add_vrect(x0=lower, x1=upper, fillcolor=color, opacity=.13, line_width=0, layer="below", row=1, col=1)
-            fig.add_vrect(x0=lower, x1=upper, fillcolor=color, opacity=.13, line_width=0, layer="below", row=1, col=2)
+            log_lower, log_upper = math.log10(lower), math.log10(upper)
+            fig.add_vrect(x0=log_lower, x1=log_upper, fillcolor=color, opacity=.13, line_width=0, layer="below", row=1, col=1)
+            fig.add_vrect(x0=log_lower, x1=log_upper, fillcolor=color, opacity=.13, line_width=0, layer="below", row=1, col=2)
     for boundary in (2000, 35000):
-        fig.add_vline(x=boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=1)
-        fig.add_vline(x=boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=2)
+        if min_altitude < boundary < max_altitude:
+            log_boundary = math.log10(boundary)
+            fig.add_vline(x=log_boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=1)
+            fig.add_vline(x=log_boundary, line_color="#94a3b8", line_dash="dot", line_width=1, opacity=.65, row=1, col=2)
     fig.update_layout(
         template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG, barmode="stack",
         height=500, margin={"l": 48, "r": 20, "t": 70, "b": 100},
@@ -159,7 +182,14 @@ def make_altitude_speed_panel(hist_df, scatter_df):
                 "font": {"size": 13}, "groupclick": "togglegroup", "traceorder": "grouped"},
     )
     fig.update_annotations(font={"color": "#cbd5e1", "size": 14})
-    fig.update_xaxes(range=[0, max_altitude], title_text="Altitude (km)", gridcolor="#263244")
+    tick_altitudes = [10 ** exponent for exponent in range(math.floor(log_min), math.ceil(log_max) + 1)
+                      if min_altitude <= 10 ** exponent <= max_altitude]
+    if not tick_altitudes:
+        tick_altitudes = [math.sqrt(min_altitude * max_altitude)]
+    tickvals = [math.log10(value) for value in tick_altitudes]
+    ticktext = [f"{value / 1000:g}k" if value >= 1000 else f"{value:g}" for value in tick_altitudes]
+    fig.update_xaxes(range=[log_min, log_max], tickvals=tickvals, ticktext=ticktext,
+                     title_text="Altitude (km)", gridcolor="#263244")
     fig.update_yaxes(title_text="Count", gridcolor="#263244", row=1, col=1)
     fig.update_yaxes(title_text="Speed (km/s)", gridcolor="#263244", row=1, col=2)
     return fig
