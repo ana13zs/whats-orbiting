@@ -214,27 +214,20 @@ with bars_col, st.container(border=True, key="visible-bars-card"):
 
 with st.container(border=True, key="orbital-combined-card"):
     st.markdown('<div class="sky-section-title">Orbital altitude distribution and speed</div>', unsafe_allow_html=True)
-    st.caption("Eccentricity and inclination filters apply to both plots below. Use the shared legend to filter groups.")
-    eccentricity_col, inclination_col = st.columns([1, 1.2], gap="medium")
+    st.caption("Eccentricity and orbit inclination filters apply to both plots below. Use the shared legend to filter groups.")
+    eccentricity_col, inclination_col = st.columns([1, 1], gap="medium")
     with eccentricity_col:
         eccentricity_range = st.slider("Eccentricity · point size", 0.0, 1.0, (0.0, 1.0), 0.05, key="eccentricity")
     with inclination_col:
-        inclinations = ["0–30°", "30–60°", "60–90°", ">90°", "Unknown"]
-        selected_inclinations = st.multiselect("Inclination orbit · point shape", inclinations, default=inclinations, key="inclination")
+        inclination_range = st.slider("Inclination orbit · point shape", 0, 180, (0, 180), key="inclination-range")
+        include_unknown_inclination = st.checkbox("Include unknown inclination", value=True, key="include-unknown-inclination")
     chart_data = satellites.copy()
     if not chart_data.empty:
         eccentricity = pd.to_numeric(chart_data["Eccentricity"], errors="coerce").fillna(0)
         inclination = pd.to_numeric(chart_data["Inclination (°)"], errors="coerce")
-        masks = {
-            "0–30°": inclination.between(0, 30, inclusive="both"),
-            "30–60°": inclination.gt(30) & inclination.le(60),
-            "60–90°": inclination.gt(60) & inclination.le(90),
-            ">90°": inclination.gt(90),
-            "Unknown": inclination.isna(),
-        }
-        keep = pd.Series(False, index=chart_data.index)
-        for band in selected_inclinations:
-            keep |= masks[band]
+        keep = inclination.between(*inclination_range, inclusive="both")
+        if include_unknown_inclination:
+            keep |= inclination.isna()
         chart_data = chart_data[eccentricity.between(*eccentricity_range, inclusive="both") & keep]
     plot(make_altitude_speed_panel(chart_data, chart_data), "altitude-speed-panel", 500)
 
@@ -262,7 +255,7 @@ with prediction_col, st.container(border=True, key="prediction-card"):
 
 with donut_col, st.container(border=True, key="donut-card"):
     st.markdown('<div class="sky-section-title">Orbital regime breakdown</div>', unsafe_allow_html=True)
-    plot(make_regime_donut(satellites), "regime-donut", 592)
+    plot(make_regime_donut(satellites), "regime-donut", 555)
 
 with st.container(border=True, key="visible-table-card"):
     st.markdown('<div class="sky-section-title">Visible satellite details</div>', unsafe_allow_html=True)
