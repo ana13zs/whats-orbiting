@@ -4,13 +4,28 @@ from datetime import datetime, timezone
 from html import escape, unescape
 from io import BytesIO
 import re
+import time
+
+_STARTUP_TIMER = time.perf_counter()
+
+
+def _startup_checkpoint(label):
+    elapsed = time.perf_counter() - _STARTUP_TIMER
+    print(f"[STARTUP] +{elapsed:.3f}s {label}", flush=True)
+
+
+_startup_checkpoint("app.py execution started")
 
 import pandas as pd
+_startup_checkpoint("pandas imported")
 import requests
+_startup_checkpoint("requests imported")
 import streamlit as st
+_startup_checkpoint("streamlit imported")
 
 from src.orbital_data import CITIES, CELESTRAK_URLS, DISPLAY_GROUP_NAMES, TLE_WARNINGS, compute_elevation_curve, compute_snapshot, get_sky_conditions, load_tle_texts
 from src.visualizations import empty_fig, make_altitude_speed_panel, make_elevation_line, make_regime_donut, make_skyplot, make_visible_bars
+_startup_checkpoint("application modules imported")
 
 st.set_page_config(page_title="What's Orbiting? · Orbital Intelligence", layout="wide")
 
@@ -39,7 +54,7 @@ def group_label(group):
 
 def plot(fig, key, height=400):
     fig.update_layout(height=height)
-    st.plotly_chart(fig, key=key, use_container_width=True, config={"displaylogo": False})
+    st.plotly_chart(fig, key=key, width="stretch", config={"displaylogo": False})
 
 
 def make_excel(snapshot, suffix):
@@ -67,7 +82,9 @@ def make_excel(snapshot, suffix):
     return buffer.getvalue(), f"whats-orbiting-{suffix}-{timestamp}.xlsx"
 
 
+_phase_started = time.perf_counter()
 apod = get_apod_image()
+print(f"[PERF] APOD lookup (cached after first success): {time.perf_counter() - _phase_started:.3f}s", flush=True)
 background = f"background-image:linear-gradient(rgba(7,11,18,.72),rgba(7,11,18,.86)),url('{apod['url']}');" if apod else ""
 st.markdown(f"""<style>
 .stApp {{ background:radial-gradient(ellipse at 50% -18%,rgba(12,74,110,.25),transparent 58%),#070b12; {background} background-position:center;background-size:cover;background-attachment:fixed; color:#e2e8f0; }}
@@ -125,7 +142,7 @@ with st.sidebar:
     else:
         groups = st.multiselect("Constellations / groups", list(CELESTRAK_URLS), default=list(CELESTRAK_URLS), format_func=group_label)
     min_elevation = st.slider("Minimum elevation", 0, 45, 10, 1, format="%d°")
-    refresh = st.button("Refresh data", type="primary", use_container_width=True)
+    refresh = st.button("Refresh data", type="primary", width="stretch")
 
 if not groups:
     st.warning("Select at least one orbital group to load the dashboard.")
@@ -135,14 +152,20 @@ latitude, longitude = CITIES[city]
 with st.spinner("Loading orbital and weather data…"):
     load_error = None
     try:
+        _phase_started = time.perf_counter()
         tle_texts = load_tle_texts(tuple(sorted(groups)), refresh=refresh)
+        print(f"[PERF] TLE load for {len(groups)} groups: {time.perf_counter() - _phase_started:.3f}s; loaded {len(tle_texts)} groups", flush=True)
+        _phase_started = time.perf_counter()
         satellites = compute_snapshot(tle_texts, latitude, longitude)
+        print(f"[PERF] compute_snapshot for {len(satellites)} satellites: {time.perf_counter() - _phase_started:.3f}s", flush=True)
     except Exception as exc:
         tle_texts = {}
         load_error = str(exc)
         satellites = pd.DataFrame(columns=["Name", "Group", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime", "Eccentricity", "Inclination (°)"])
     try:
+        _phase_started = time.perf_counter()
         weather = get_sky_conditions(latitude, longitude, refresh=refresh)
+        print(f"[PERF] Weather lookup: {time.perf_counter() - _phase_started:.3f}s; source={weather.get('source', 'unknown')}", flush=True)
     except Exception:
         weather = {"cloud_cover": None, "is_day": None}
 
@@ -167,8 +190,11 @@ if load_error:
 missing = [group for group in groups if group not in tle_texts]
 other_warnings = {group: message for group, message in TLE_WARNINGS.items() if group not in missing}
 orbital_data_notice = bool(missing or other_warnings)
+if weather.get("source") == "snapshot" and weather.get("updated_at"):
+    weather_updated = datetime.fromisoformat(weather["updated_at"]).astimezone(timezone.utc)
+    add_status(f"Using saved Open-Meteo data from {weather_updated:%Y-%m-%d %H:%M UTC}.", "warning")
 if weather["cloud_cover"] is None:
-    add_status("Weather conditions are temporarily unavailable.", "warning")
+    add_status("Weather data could not be loaded from Open-Meteo or the saved snapshot.", "warning")
 elif weather["is_day"]:
     if weather["cloud_cover"] >= 70:
         add_status(f"Daylight and very cloudy skies ({weather['cloud_cover']}% cloud cover) make satellite spotting unlikely in {city}.", "error")
@@ -269,7 +295,7 @@ with st.container(border=True, key="visible-table-card"):
                 count = len(rows)
                 with st.expander(f"{name} · {count} satellite" if count == 1 else f"{name} · {count} satellites"):
                     columns = ["Name", "Azimuth (°)", "Elevation (°)", "Distance (km)", "Altitude (km)", "Speed (km/s)", "Regime"]
-                    st.dataframe(rows[columns].sort_values("Elevation (°)", ascending=False), hide_index=True, use_container_width=True)
+                    st.dataframe(rows[columns].sort_values("Elevation (°)", ascending=False), hide_index=True, width="stretch")
 
 with st.container(border=True, key="export-card"):
     st.markdown('<div class="sky-section-title">Export snapshot</div>', unsafe_allow_html=True)
@@ -277,11 +303,11 @@ with st.container(border=True, key="export-card"):
     if not satellites.empty:
         all_data, all_name = make_excel(satellites, "all")
         visible_data, visible_name = make_excel(visible, "visible")
-        download_all.download_button("Download all", all_data, file_name=all_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
-        download_visible.download_button("Download visible", visible_data, file_name=visible_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, disabled=visible.empty)
+        download_all.download_button("Download all", all_data, file_name=all_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+        download_visible.download_button("Download visible", visible_data, file_name=visible_name, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch", disabled=visible.empty)
     else:
-        download_all.button("Download all", disabled=True, use_container_width=True)
-        download_visible.button("Download visible", disabled=True, use_container_width=True)
+        download_all.button("Download all", disabled=True, width="stretch")
+        download_visible.button("Download visible", disabled=True, width="stretch")
 
 footer = 'Sources: CelesTrak · Skyfield · Open-Meteo. Public orbital elements and weather data; no API keys required.<br>'
 if orbital_data_notice:
